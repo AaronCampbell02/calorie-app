@@ -2,3 +2,4 @@ fastapi
 psycopg[binary]
 uvicorn[standard]
 tzdata
+google-genai

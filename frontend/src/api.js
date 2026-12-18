@@ -9,8 +9,12 @@ export async function apiRequest(path, { passcode, method = 'GET', body } = {}) 
   const headers = { 'X-App-Passcode': passcode };
   const options = { method, headers };
   if (body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-    options.body = JSON.stringify(body);
+    if (body instanceof FormData) {
+      options.body = body;
+    } else {
+      headers['Content-Type'] = 'application/json';
+      options.body = JSON.stringify(body);
+    }
   }
 
   let response;

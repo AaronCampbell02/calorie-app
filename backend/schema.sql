@@ -22,9 +22,18 @@ CREATE TABLE IF NOT EXISTS meals (
     protein_g NUMERIC(7, 2) NOT NULL DEFAULT 0 CHECK (protein_g >= 0),
     carbohydrates_g NUMERIC(7, 2) NOT NULL DEFAULT 0 CHECK (carbohydrates_g >= 0),
     fat_g NUMERIC(7, 2) NOT NULL DEFAULT 0 CHECK (fat_g >= 0),
+    fibre_g NUMERIC(7, 2) NOT NULL DEFAULT 0 CHECK (fibre_g >= 0),
+    items_json JSONB,
+    health_score INTEGER CHECK (health_score IS NULL OR health_score BETWEEN 0 AND 100),
+    health_note TEXT,
     eaten_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE meals ADD COLUMN IF NOT EXISTS fibre_g NUMERIC(7, 2) NOT NULL DEFAULT 0 CHECK (fibre_g >= 0);
+ALTER TABLE meals ADD COLUMN IF NOT EXISTS items_json JSONB;
+ALTER TABLE meals ADD COLUMN IF NOT EXISTS health_score INTEGER CHECK (health_score IS NULL OR health_score BETWEEN 0 AND 100);
+ALTER TABLE meals ADD COLUMN IF NOT EXISTS health_note TEXT;
 
 CREATE INDEX IF NOT EXISTS meals_eaten_at_idx ON meals (eaten_at DESC);
 
@@ -35,8 +44,17 @@ CREATE TABLE IF NOT EXISTS saved_meals (
     protein_g NUMERIC(7, 2) NOT NULL DEFAULT 0 CHECK (protein_g >= 0),
     carbs_g NUMERIC(7, 2) NOT NULL DEFAULT 0 CHECK (carbs_g >= 0),
     fat_g NUMERIC(7, 2) NOT NULL DEFAULT 0 CHECK (fat_g >= 0),
+    fibre_g NUMERIC(7, 2) NOT NULL DEFAULT 0 CHECK (fibre_g >= 0),
+    items_json JSONB,
+    health_score INTEGER CHECK (health_score IS NULL OR health_score BETWEEN 0 AND 100),
+    health_note TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE saved_meals ADD COLUMN IF NOT EXISTS fibre_g NUMERIC(7, 2) NOT NULL DEFAULT 0 CHECK (fibre_g >= 0);
+ALTER TABLE saved_meals ADD COLUMN IF NOT EXISTS items_json JSONB;
+ALTER TABLE saved_meals ADD COLUMN IF NOT EXISTS health_score INTEGER CHECK (health_score IS NULL OR health_score BETWEEN 0 AND 100);
+ALTER TABLE saved_meals ADD COLUMN IF NOT EXISTS health_note TEXT;
 
 CREATE INDEX IF NOT EXISTS saved_meals_name_idx ON saved_meals (name);
 

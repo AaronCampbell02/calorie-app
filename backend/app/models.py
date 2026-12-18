@@ -1,8 +1,9 @@
-"""Request models for manual Phase 1A CRUD."""
+"""Request and response models for the calorie tracker API."""
 
 from datetime import datetime
 from decimal import Decimal
 
+from typing import Any
 from pydantic import BaseModel, Field
 
 
@@ -12,6 +13,10 @@ class MealInput(BaseModel):
     protein_g: float = Field(default=0, ge=0)
     carbohydrates_g: float = Field(default=0, ge=0)
     fat_g: float = Field(default=0, ge=0)
+    fibre_g: float = Field(default=0, ge=0)
+    items_json: list[dict[str, Any]] | None = None
+    health_score: int | None = Field(default=None, ge=0, le=100)
+    health_note: str | None = Field(default=None, max_length=300)
     eaten_at: datetime | None = None
 
 
@@ -32,7 +37,41 @@ class SavedMealInput(BaseModel):
     protein_g: float = Field(default=0, ge=0)
     carbs_g: float = Field(default=0, ge=0)
     fat_g: float = Field(default=0, ge=0)
+    fibre_g: float = Field(default=0, ge=0)
+    items_json: list[dict[str, Any]] | None = None
+    health_score: int | None = Field(default=None, ge=0, le=100)
+    health_note: str | None = Field(default=None, max_length=300)
 
 
 class SavedMealLogInput(BaseModel):
     servings: Decimal = Field(default=Decimal("1"), gt=0, allow_inf_nan=False)
+
+
+class MealItemAnalysis(BaseModel):
+    name: str
+    portion: str
+    calories: int = Field(ge=0)
+    protein_g: float = Field(ge=0)
+    carbs_g: float = Field(ge=0)
+    fat_g: float = Field(ge=0)
+    fibre_g: float = Field(ge=0)
+
+
+class ClarifyingQuestion(BaseModel):
+    id: str
+    question: str
+    options: list[str]
+
+
+class MealAnalysisResult(BaseModel):
+    meal_name: str
+    calories: int = Field(ge=0)
+    protein_g: float = Field(ge=0)
+    carbs_g: float = Field(ge=0)
+    fat_g: float = Field(ge=0)
+    fibre_g: float = Field(ge=0)
+    items: list[MealItemAnalysis]
+    health_score: int = Field(ge=0, le=100)
+    health_note: str = Field(max_length=300)
+    assumptions: list[str]
+    clarifying_questions: list[ClarifyingQuestion] = Field(max_length=3)

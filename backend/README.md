@@ -19,12 +19,16 @@ python backend/init_db.py
 Set the pooled runtime URL and passcode, then start the API from the project
 root. `APP_TIMEZONE` defaults to `UTC`; set it to an IANA timezone such as
 `Europe/London` to define which local day `/api/today` and the meal date filter
-use.
+use. Set `GEMINI_API_KEY` to enable photo analysis; `GEMINI_MODEL` defaults to
+`gemini-3.8-flash`.
 
 ```powershell
 $env:DATABASE_URL = "postgresql://..."
 $env:APP_PASSCODE = "choose-a-private-passcode"
 $env:APP_TIMEZONE = "Europe/London"
+$env:GEMINI_API_KEY = "..."
+# Optional model override:
+# $env:GEMINI_MODEL = "gemini-3.8-flash"
 python -m uvicorn app.main:app --app-dir backend --reload
 ```
 
@@ -35,6 +39,11 @@ Saved meal templates are available through `GET/POST /api/saved-meals` and
 `POST /api/saved-meals/{id}/log`; an optional JSON body such as
 `{"servings": 1.5}` scales the logged nutrition, and omitted servings defaults
 to `1`.
+`POST /api/meals/analyze` accepts a multipart image and optional caption or
+refinement fields. Uploaded bytes are processed in memory and never written to
+the database or filesystem. Rerun `python backend/init_db.py` with
+`DATABASE_URL_UNPOOLED` after updating an existing database to add fibre,
+item-breakdown, and health-score columns.
 
 ## Smoke-test the endpoints locally
 

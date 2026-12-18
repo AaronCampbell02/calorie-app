@@ -1,32 +1,59 @@
 """Small passcode-protected REST API for manual calorie tracking."""
 
+import json
 from datetime import date
 from decimal import Decimal
+from email import policy
+from email.parser import BytesParser
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Query, Response, status
+from fastapi import (
+    APIRouter,
+    Body,
+    Depends,
+    FastAPI,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
+from psycopg.types.json import Jsonb
+from starlette.concurrency import run_in_threadpool
 
 from .auth import require_passcode
 from .database import get_connection
 from .dates import local_day_window
 from .models import (
     MealInput,
+    MealAnalysisResult,
     ProfileInput,
     SavedMealInput,
     SavedMealLogInput,
     WeighInInput,
 )
+from .gemini import analyze_photo
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 protected = APIRouter(dependencies=[Depends(require_passcode)])
 
-MEAL_COLUMNS = "id, name, calories, protein_g, carbohydrates_g, fat_g, eaten_at"
+MEAL_COLUMNS = (
+    "id, name, calories, protein_g, carbohydrates_g, fat_g, fibre_g, "
+    "items_json, health_score, health_note, eaten_at"
+)
 WEIGH_IN_COLUMNS = "id, weight_kg, measured_at"
-SAVED_MEAL_COLUMNS = "id, name, calories, protein_g, carbs_g, fat_g, created_at"
+SAVED_MEAL_COLUMNS = (
+    "id, name, calories, protein_g, carbs_g, fat_g, fibre_g, items_json, "
+    "health_score, health_note, created_at"
+)
 
 
 def _number(value: Decimal | int | float | None) -> float:
     return float(value or 0)
+
+
+def _jsonb(value: Any) -> Jsonb | None:
+    return Jsonb(value) if value is not None else None
 
 
 @app.get("/api/health")
@@ -59,14 +86,72 @@ def get_today() -> dict[str, Any]:
             sum((meal["carbohydrates_g"] for meal in meals), Decimal(0))
         ),
         "fat_g": _number(sum((meal["fat_g"] for meal in meals), Decimal(0))),
+        "fibre_g": _number(sum((meal["fibre_g"] for meal in meals), Decimal(0))),
     }
+    scored_meals = [meal["health_score"] for meal in meals if meal["health_score"] is not None]
     return {
         "date": today,
         "meals": meals,
         "totals": totals,
+        "daily_health_score": round(sum(scored_meals) / len(scored_meals), 1) if scored_meals else None,
         "current_calorie_goal": profile["current_calorie_goal"] if profile else None,
         "latest_weigh_in": latest_weigh_in,
     }
+
+
+MAX_MEAL_IMAGE_BYTES = 12 * 1024 * 1024
+
+
+@protected.post("/api/meals/analyze", response_model=MealAnalysisResult)
+async def analyze_meal_photo(
+    request: Request,
+) -> MealAnalysisResult:
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_MEAL_IMAGE_BYTES + 64 * 1024:
+            raise HTTPException(status_code=413, detail="Image is too large; choose a smaller photo")
+        body.extend(chunk)
+    content_type = request.headers.get("content-type", "")
+    message = BytesParser(policy=policy.default).parsebytes(
+        f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode() + bytes(body)
+    )
+    if not message.is_multipart():
+        raise HTTPException(status_code=400, detail="Upload the photo as multipart form data")
+
+    fields: dict[str, str] = {}
+    image_bytes: bytes | None = None
+    mime_type = ""
+    for part in message.iter_parts():
+        field_name = part.get_param("name", header="content-disposition")
+        payload = part.get_payload(decode=True) or b""
+        if field_name == "image":
+            if image_bytes is not None:
+                raise HTTPException(status_code=400, detail="Upload one image at a time")
+            image_bytes = payload
+            mime_type = part.get_content_type()
+        elif field_name:
+            fields[field_name] = payload.decode(part.get_content_charset() or "utf-8", errors="replace")
+
+    if mime_type not in {"image/jpeg", "image/png", "image/webp"}:
+        raise HTTPException(status_code=415, detail="Choose a JPEG, PNG, or WebP image")
+    if not image_bytes:
+        raise HTTPException(status_code=400, detail="The selected image is empty")
+    if len(image_bytes) > MAX_MEAL_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="Image is too large; choose a smaller photo")
+
+    def parse_form_json(value: str | None, field: str) -> Any:
+        if value is None:
+            return None
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError as exc:
+            raise HTTPException(status_code=400, detail=f"{field} must contain valid JSON") from exc
+
+    previous = parse_form_json(fields.get("previous_json"), "previous_json")
+    answers = parse_form_json(fields.get("answers_json"), "answers_json")
+    return await run_in_threadpool(
+        analyze_photo, image_bytes, mime_type, fields.get("caption"), previous, answers
+    )
 
 
 @protected.get("/api/meals")
@@ -91,8 +176,10 @@ def create_meal(meal: MealInput) -> dict[str, Any]:
     with get_connection() as connection:
         return connection.execute(
             f"""INSERT INTO meals
-                (name, calories, protein_g, carbohydrates_g, fat_g, eaten_at)
-                VALUES (%s, %s, %s, %s, %s, COALESCE(%s, CURRENT_TIMESTAMP))
+                (name, calories, protein_g, carbohydrates_g, fat_g, fibre_g,
+                    items_json, health_score, health_note, eaten_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    COALESCE(%s, CURRENT_TIMESTAMP))
                 RETURNING {MEAL_COLUMNS}""",
             (
                 meal.name,
@@ -100,6 +187,10 @@ def create_meal(meal: MealInput) -> dict[str, Any]:
                 meal.protein_g,
                 meal.carbohydrates_g,
                 meal.fat_g,
+                meal.fibre_g,
+                _jsonb(meal.items_json),
+                meal.health_score,
+                meal.health_note,
                 meal.eaten_at,
             ),
         ).fetchone()
@@ -110,7 +201,9 @@ def update_meal(meal_id: int, meal: MealInput) -> dict[str, Any]:
     with get_connection() as connection:
         updated = connection.execute(
             f"""UPDATE meals SET name = %s, calories = %s, protein_g = %s,
-                carbohydrates_g = %s, fat_g = %s, eaten_at = COALESCE(%s, eaten_at)
+                carbohydrates_g = %s, fat_g = %s, fibre_g = %s,
+                items_json = %s, health_score = %s, health_note = %s,
+                eaten_at = COALESCE(%s, eaten_at)
                 WHERE id = %s RETURNING {MEAL_COLUMNS}""",
             (
                 meal.name,
@@ -118,6 +211,10 @@ def update_meal(meal_id: int, meal: MealInput) -> dict[str, Any]:
                 meal.protein_g,
                 meal.carbohydrates_g,
                 meal.fat_g,
+                meal.fibre_g,
+                _jsonb(meal.items_json),
+                meal.health_score,
+                meal.health_note,
                 meal.eaten_at,
                 meal_id,
             ),
@@ -151,8 +248,9 @@ def create_saved_meal(saved_meal: SavedMealInput) -> dict[str, Any]:
     with get_connection() as connection:
         return connection.execute(
             f"""INSERT INTO saved_meals
-                (name, calories, protein_g, carbs_g, fat_g)
-                VALUES (%s, %s, %s, %s, %s)
+                (name, calories, protein_g, carbs_g, fat_g, fibre_g, items_json,
+                    health_score, health_note)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING {SAVED_MEAL_COLUMNS}""",
             (
                 saved_meal.name,
@@ -160,6 +258,10 @@ def create_saved_meal(saved_meal: SavedMealInput) -> dict[str, Any]:
                 saved_meal.protein_g,
                 saved_meal.carbs_g,
                 saved_meal.fat_g,
+                saved_meal.fibre_g,
+                _jsonb(saved_meal.items_json),
+                saved_meal.health_score,
+                saved_meal.health_note,
             ),
         ).fetchone()
 
@@ -169,7 +271,8 @@ def update_saved_meal(saved_meal_id: int, saved_meal: SavedMealInput) -> dict[st
     with get_connection() as connection:
         updated = connection.execute(
             f"""UPDATE saved_meals SET name = %s, calories = %s, protein_g = %s,
-                carbs_g = %s, fat_g = %s
+                carbs_g = %s, fat_g = %s, fibre_g = %s, items_json = %s,
+                health_score = %s, health_note = %s
                 WHERE id = %s RETURNING {SAVED_MEAL_COLUMNS}""",
             (
                 saved_meal.name,
@@ -177,6 +280,10 @@ def update_saved_meal(saved_meal_id: int, saved_meal: SavedMealInput) -> dict[st
                 saved_meal.protein_g,
                 saved_meal.carbs_g,
                 saved_meal.fat_g,
+                saved_meal.fibre_g,
+                _jsonb(saved_meal.items_json),
+                saved_meal.health_score,
+                saved_meal.health_note,
                 saved_meal_id,
             ),
         ).fetchone()
@@ -203,20 +310,44 @@ def log_saved_meal(
     saved_meal_id: int,
     request: SavedMealLogInput = Body(default=SavedMealLogInput()),
 ) -> dict[str, Any]:
-    servings = request.servings
+    servings = float(request.servings)
     with get_connection() as connection:
+        template = connection.execute(
+            f"SELECT {SAVED_MEAL_COLUMNS} FROM saved_meals WHERE id = %s",
+            (saved_meal_id,),
+        ).fetchone()
+        if template is None:
+            raise HTTPException(status_code=404, detail="Saved meal not found")
+        scaled_items = template["items_json"]
+        if isinstance(scaled_items, list):
+            scaled_items = [
+                {
+                    **item,
+                    **{
+                        key: round(float(item.get(key, 0)) * servings, 2)
+                        for key in ("calories", "protein_g", "carbs_g", "fat_g", "fibre_g")
+                        if key in item
+                    },
+                }
+                for item in scaled_items
+            ]
         logged = connection.execute(
             f"""INSERT INTO meals
-                    (name, calories, protein_g, carbohydrates_g, fat_g, eaten_at)
-                SELECT name,
-                    ROUND(calories * %s)::INTEGER,
-                    protein_g * %s,
-                    carbs_g * %s,
-                    fat_g * %s,
-                    CURRENT_TIMESTAMP
-                FROM saved_meals WHERE id = %s
+                    (name, calories, protein_g, carbohydrates_g, fat_g, fibre_g,
+                        items_json, health_score, health_note, eaten_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
                 RETURNING {MEAL_COLUMNS}""",
-            (servings, servings, servings, servings, saved_meal_id),
+            (
+                template["name"],
+                round(template["calories"] * servings),
+                template["protein_g"] * Decimal(str(servings)),
+                template["carbs_g"] * Decimal(str(servings)),
+                template["fat_g"] * Decimal(str(servings)),
+                template["fibre_g"] * Decimal(str(servings)),
+                _jsonb(scaled_items),
+                template["health_score"],
+                template["health_note"],
+            ),
         ).fetchone()
     if logged is None:
         raise HTTPException(status_code=404, detail="Saved meal not found")

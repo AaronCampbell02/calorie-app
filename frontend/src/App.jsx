@@ -25,6 +25,30 @@ const toInputDateTime = (value) => {
 
 const fromInputDateTime = (value) => new Date(value).toISOString();
 
+async function compressPhoto(file) {
+  const sourceUrl = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = sourceUrl;
+    await image.decode();
+    const ratio = Math.min(1, 1024 / image.width);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.width * ratio));
+    canvas.height = Math.max(1, Math.round(image.height * ratio));
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    return await new Promise((resolve, reject) => {
+      canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Could not compress this photo.')), 'image/jpeg', 0.82);
+    });
+  } finally {
+    URL.revokeObjectURL(sourceUrl);
+  }
+}
+
+const scaled = (value, factor, integer = false) => {
+  const result = Number(value || 0) * factor;
+  return integer ? Math.round(result) : Math.round(result * 100) / 100;
+};
+
 function formatDate(value) {
   if (!value) return '';
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
@@ -52,6 +76,10 @@ function getMealPayload(form) {
     protein_g: Number(form.protein_g || 0),
     carbohydrates_g: Number(form.carbohydrates_g || 0),
     fat_g: Number(form.fat_g || 0),
+    fibre_g: Number(form.fibre_g || 0),
+    items_json: form.items_json ?? null,
+    health_score: form.health_score ?? null,
+    health_note: form.health_note ?? null,
     eaten_at: fromInputDateTime(form.eaten_at),
   };
 }
@@ -63,6 +91,10 @@ function getSavedMealPayload(form) {
     protein_g: Number(form.protein_g || 0),
     carbs_g: Number(form.carbs_g ?? form.carbohydrates_g ?? 0),
     fat_g: Number(form.fat_g || 0),
+    fibre_g: Number(form.fibre_g || 0),
+    items_json: form.items_json ?? null,
+    health_score: form.health_score ?? null,
+    health_note: form.health_note ?? null,
   };
 }
 
@@ -138,6 +170,10 @@ function MealForm({ initial, busy, onSave, onCancel, onSaveTemplate }) {
     protein_g: initial?.protein_g ?? 0,
     carbohydrates_g: initial?.carbohydrates_g ?? 0,
     fat_g: initial?.fat_g ?? 0,
+    fibre_g: initial?.fibre_g ?? 0,
+    items_json: initial?.items_json ?? null,
+    health_score: initial?.health_score ?? null,
+    health_note: initial?.health_note ?? null,
     eaten_at: toInputDateTime(initial?.eaten_at),
   }));
   const update = (name) => (value) => setValues((current) => ({ ...current, [name]: value }));
@@ -169,10 +205,11 @@ function MealForm({ initial, busy, onSave, onCancel, onSaveTemplate }) {
         </label>
       </div>
       <p className="field-caption">Macros · grams</p>
-      <div className="form-grid form-grid-three">
+      <div className="form-grid form-grid-four">
         <NumberField label="Protein" name="protein_g" value={values.protein_g} onChange={update('protein_g')} step="0.1" suffix="g" />
         <NumberField label="Carbs" name="carbohydrates_g" value={values.carbohydrates_g} onChange={update('carbohydrates_g')} step="0.1" suffix="g" />
         <NumberField label="Fat" name="fat_g" value={values.fat_g} onChange={update('fat_g')} step="0.1" suffix="g" />
+        <NumberField label="Fibre" name="fibre_g" value={values.fibre_g} onChange={update('fibre_g')} step="0.1" suffix="g" />
       </div>
       <div className="form-actions">
         <button className="button button-primary" disabled={busy}>{busy ? 'Saving…' : initial ? 'Save changes' : 'Add meal'}</button>
@@ -199,6 +236,10 @@ function SavedMealForm({ initial, busy, onSave, onCancel }) {
     protein_g: initial?.protein_g ?? 0,
     carbs_g: initial?.carbs_g ?? 0,
     fat_g: initial?.fat_g ?? 0,
+    fibre_g: initial?.fibre_g ?? 0,
+    items_json: initial?.items_json ?? null,
+    health_score: initial?.health_score ?? null,
+    health_note: initial?.health_note ?? null,
   }));
   const update = (name) => (value) => setValues((current) => ({ ...current, [name]: value }));
 
@@ -226,10 +267,11 @@ function SavedMealForm({ initial, busy, onSave, onCancel }) {
         <span className="template-note">Values are saved per serving.</span>
       </div>
       <p className="field-caption">Macros · grams</p>
-      <div className="form-grid form-grid-three">
+      <div className="form-grid form-grid-four">
         <NumberField label="Protein" name="protein_g" value={values.protein_g} onChange={update('protein_g')} step="0.1" suffix="g" />
         <NumberField label="Carbs" name="carbs_g" value={values.carbs_g} onChange={update('carbs_g')} step="0.1" suffix="g" />
         <NumberField label="Fat" name="fat_g" value={values.fat_g} onChange={update('fat_g')} step="0.1" suffix="g" />
+        <NumberField label="Fibre" name="fibre_g" value={values.fibre_g} onChange={update('fibre_g')} step="0.1" suffix="g" />
       </div>
       <div className="form-actions">
         <button className="button button-primary" disabled={busy}>{busy ? 'Saving…' : initial ? 'Save changes' : 'Save template'}</button>
@@ -277,6 +319,9 @@ function TodayView({
   onMealSave,
   onMealDelete,
   onWeighInSave,
+  onAnalyzePhoto,
+  onLogAnalyzedMeal,
+  onSaveAnalyzedTemplate,
   onSaveTemplate,
   onSavedMealSave,
   onSavedMealDelete,
@@ -331,9 +376,21 @@ function TodayView({
             <MacroLine label="Protein" value={today?.totals?.protein_g ?? 0} color="protein" />
             <MacroLine label="Carbs" value={today?.totals?.carbohydrates_g ?? 0} color="carbs" />
             <MacroLine label="Fat" value={today?.totals?.fat_g ?? 0} color="fat" />
+            <MacroLine label="Fibre" value={today?.totals?.fibre_g ?? 0} color="fibre" />
+          </div>
+          <div className="daily-health-score">
+            <span>Daily Health Score</span>
+            <strong>{today?.daily_health_score == null ? '—' : `${today.daily_health_score}/100`}</strong>
           </div>
         </article>
       </section>
+
+      <PhotoMealFlow
+        busy={busy}
+        onAnalyze={onAnalyzePhoto}
+        onLog={onLogAnalyzedMeal}
+        onSaveTemplate={onSaveAnalyzedTemplate}
+      />
 
       <section className="section-block saved-meals-section">
         <div className="section-heading">
@@ -427,7 +484,9 @@ function TodayView({
                   <span>·</span> P {Number(meal.protein_g).toFixed(0)}g
                   <span>·</span> C {Number(meal.carbohydrates_g).toFixed(0)}g
                   <span>·</span> F {Number(meal.fat_g).toFixed(0)}g
+                  <span>·</span> Fi {Number(meal.fibre_g ?? 0).toFixed(0)}g
                 </p>
+                {meal.health_score != null && <HealthBadge score={meal.health_score} note={meal.health_note} />}
                 <div className="row-actions">
                   <button className="text-button" onClick={() => { setEditingMeal(meal); setAddingMeal(false); }}>Edit</button>
                   <button className="text-button text-button-danger" onClick={() => onMealDelete(meal.id)}>Delete</button>
@@ -495,8 +554,10 @@ function SavedMealRow({ savedMeal, busy, onLog, onEdit, onDelete }) {
           P {Number(savedMeal.protein_g).toFixed(0)}g
           <span>·</span> C {Number(savedMeal.carbs_g).toFixed(0)}g
           <span>·</span> F {Number(savedMeal.fat_g).toFixed(0)}g
+          <span>·</span> Fi {Number(savedMeal.fibre_g ?? 0).toFixed(0)}g
           <span>·</span> per serving
         </p>
+        {savedMeal.health_score != null && <HealthBadge score={savedMeal.health_score} note={savedMeal.health_note} />}
         <div className="saved-meal-actions">
           <label className="servings-field">
             Servings
@@ -511,6 +572,225 @@ function SavedMealRow({ savedMeal, busy, onLog, onEdit, onDelete }) {
   );
 }
 
+function PhotoMealFlow({ busy, onAnalyze, onLog, onSaveTemplate }) {
+  const [photo, setPhoto] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [caption, setCaption] = useState('');
+  const [analysis, setAnalysis] = useState(null);
+  const [portion, setPortion] = useState(1);
+  const [totals, setTotals] = useState(null);
+  const [answers, setAnswers] = useState({});
+  const [freeText, setFreeText] = useState('');
+  const [compressing, setCompressing] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+
+  useEffect(() => {
+    if (!photo) { setPreviewUrl(''); return undefined; }
+    const url = URL.createObjectURL(photo);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
+
+  async function choosePhoto(file) {
+    if (!file) return;
+    setCompressing(true);
+    setPhotoError('');
+    try {
+      const compressed = await compressPhoto(file);
+      setPhoto(compressed);
+      setAnalysis(null);
+      setTotals(null);
+      setPortion(1);
+    } catch (error) {
+      setPhotoError(error.message || 'Could not read this photo. Try a JPEG or PNG.');
+    } finally {
+      setCompressing(false);
+    }
+  }
+
+  async function submitAnalysis(refine = false) {
+    if (!photo) return;
+    const form = new FormData();
+    form.append('image', photo, 'meal.jpg');
+    if (caption.trim()) form.append('caption', caption.trim());
+    if (refine) {
+      form.append('previous_json', JSON.stringify(analysis));
+      form.append('answers_json', JSON.stringify({ ...answers, free_text: freeText.trim() }));
+    }
+    const result = await onAnalyze(form);
+    if (result) {
+      setAnalysis(result);
+      setPortion(1);
+      setTotals({
+        calories: result.calories,
+        protein_g: result.protein_g,
+        carbs_g: result.carbs_g,
+        fat_g: result.fat_g,
+        fibre_g: result.fibre_g,
+      });
+      setAnswers({});
+      setFreeText('');
+      setPhotoError('');
+    }
+  }
+
+  const scaledItems = analysis?.items?.map((item) => ({
+    ...item,
+    calories: scaled(item.calories, portion, true),
+    protein_g: scaled(item.protein_g, portion),
+    carbs_g: scaled(item.carbs_g, portion),
+    fat_g: scaled(item.fat_g, portion),
+    fibre_g: scaled(item.fibre_g, portion),
+  })) ?? [];
+
+  function mealPayload() {
+    return {
+      name: analysis.meal_name,
+      calories: Number(totals.calories),
+      protein_g: Number(totals.protein_g),
+      carbohydrates_g: Number(totals.carbs_g),
+      fat_g: Number(totals.fat_g),
+      fibre_g: Number(totals.fibre_g),
+      items_json: scaledItems,
+      health_score: analysis.health_score,
+      health_note: analysis.health_note,
+    };
+  }
+
+  async function logMeal() {
+    if (await onLog(mealPayload())) reset();
+  }
+
+  async function saveTemplate() {
+    const payload = mealPayload();
+    payload.carbs_g = payload.carbohydrates_g;
+    delete payload.carbohydrates_g;
+    if (await onSaveTemplate(payload)) reset();
+  }
+
+  function reset() {
+    setPhoto(null);
+    setAnalysis(null);
+    setTotals(null);
+    setCaption('');
+    setAnswers({});
+    setFreeText('');
+  }
+
+  return (
+    <section className="section-block photo-meal-section">
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">A CLEARER WAY TO LOG</p>
+          <h2>Meal photo</h2>
+        </div>
+        {analysis && <button className="text-button" onClick={reset}>Start over</button>}
+      </div>
+      <article className="card photo-card">
+        {!analysis && (
+          <>
+            <div className="photo-prompt">
+              <div className="photo-glyph" aria-hidden="true">◉</div>
+              <div><strong>Show us what’s on your plate.</strong><p>We’ll estimate nutrition for you to review.</p></div>
+            </div>
+            {previewUrl && <img className="meal-photo-preview" src={previewUrl} alt="Selected meal" />}
+            <div className="photo-actions">
+              <label className="button button-primary photo-file-button">
+                {compressing ? 'Preparing photo…' : 'Log with Camera / Photo'}
+                <input className="file-input-hidden" type="file" accept="image/*" capture="environment" onChange={(event) => choosePhoto(event.target.files?.[0])} />
+              </label>
+              <label className="text-button photo-library-button">
+                Choose from library
+                <input className="file-input-hidden" type="file" accept="image/*" onChange={(event) => choosePhoto(event.target.files?.[0])} />
+              </label>
+            </div>
+            {photo && <p className="photo-size-note">Compressed to JPEG · {Math.round(photo.size / 1024)} KB · kept only while this review is open</p>}
+            <label className="caption-field">Anything helpful to know? <span>Optional</span>
+              <textarea value={caption} maxLength={1000} onChange={(event) => setCaption(event.target.value)} placeholder="For example: grilled with a little olive oil" />
+            </label>
+            {photoError && <p className="form-error" role="alert">{photoError}</p>}
+            <button className="button button-primary" disabled={!photo || busy || compressing} onClick={() => submitAnalysis()}>
+              {busy ? 'Analyzing…' : 'Analyze photo'}
+            </button>
+          </>
+        )}
+
+        {analysis && totals && (
+          <div className="analysis-review">
+            <div className="review-heading">
+              <div><p className="eyebrow">ESTIMATE · REVIEW BEFORE SAVING</p><h3>{analysis.meal_name}</h3></div>
+              {previewUrl && <img className="review-thumbnail" src={previewUrl} alt="Meal being reviewed" />}
+            </div>
+            <div className="portion-chips" aria-label="Portion multiplier">
+              {[0.5, 0.75, 1, 1.25, 1.5, 2].map((factor) => (
+                <button className={`chip${portion === factor ? ' chip-selected' : ''}`} key={factor} onClick={() => {
+                  setPortion(factor);
+                  setTotals({
+                    calories: scaled(analysis.calories, factor, true),
+                    protein_g: scaled(analysis.protein_g, factor),
+                    carbs_g: scaled(analysis.carbs_g, factor),
+                    fat_g: scaled(analysis.fat_g, factor),
+                    fibre_g: scaled(analysis.fibre_g, factor),
+                  });
+                }}>{factor}×</button>
+              ))}
+            </div>
+            <div className="analysis-totals">
+              {[
+                ['calories', 'Calories', 'kcal', '1'],
+                ['protein_g', 'Protein', 'g', '0.1'],
+                ['carbs_g', 'Carbs', 'g', '0.1'],
+                ['fat_g', 'Fat', 'g', '0.1'],
+                ['fibre_g', 'Fibre', 'g', '0.1'],
+              ].map(([key, label, suffix, step]) => (
+                <label key={key}>{label}<span className="input-with-suffix"><input type="number" min="0" step={step} value={totals[key]} onChange={(event) => setTotals((current) => ({ ...current, [key]: event.target.value }))} /><span>{suffix}</span></span></label>
+              ))}
+            </div>
+            <div className="health-score-panel">
+              <span className="score-circle">{analysis.health_score}</span>
+              <div><p className="eyebrow">FOOD-QUALITY SCORE · CALORIES IGNORED</p><p>{analysis.health_note}</p></div>
+            </div>
+            <div className="analysis-items">
+              <p className="eyebrow">WHAT WE SEE</p>
+              {scaledItems.map((item, index) => (
+                <div className="analysis-item" key={`${item.name}-${index}`}>
+                  <div><strong>{item.name}</strong><small>{item.portion}</small></div>
+                  <span>{item.calories} kcal</span>
+                  <small>P {item.protein_g} · C {item.carbs_g} · F {item.fat_g} · Fi {item.fibre_g}g</small>
+                </div>
+              ))}
+            </div>
+            {analysis.assumptions.length > 0 && (
+              <div className="assumptions"><p className="eyebrow">ASSUMPTIONS</p><ul>{analysis.assumptions.map((assumption, index) => <li key={index}>{assumption}</li>)}</ul></div>
+            )}
+            {analysis.clarifying_questions.length > 0 && (
+              <div className="refinement-panel">
+                <p className="eyebrow">A COUPLE OF DETAILS COULD HELP</p>
+                {analysis.clarifying_questions.map((question) => (
+                  <fieldset className="question-block" key={question.id}>
+                    <legend>{question.question}</legend>
+                    <div className="portion-chips">{question.options.map((option) => (
+                      <button type="button" className={`chip${answers[question.id] === option ? ' chip-selected' : ''}`} key={option} onClick={() => setAnswers((current) => ({ ...current, [question.id]: option }))}>{option}</button>
+                    ))}</div>
+                  </fieldset>
+                ))}
+                <label className="caption-field">Another detail <span>Optional</span>
+                  <textarea value={freeText} maxLength={500} onChange={(event) => setFreeText(event.target.value)} placeholder="Add a short clarification" />
+                </label>
+                <button className="button button-outline" disabled={busy} onClick={() => submitAnalysis(true)}>{busy ? 'Refining…' : 'Refine'}</button>
+              </div>
+            )}
+            <div className="form-actions review-actions">
+              <button className="button button-primary" disabled={busy} onClick={logMeal}>{busy ? 'Saving…' : 'Log meal'}</button>
+              <button className="button button-outline" disabled={busy} onClick={saveTemplate}>Save as template</button>
+            </div>
+          </div>
+        )}
+      </article>
+    </section>
+  );
+}
+
 function MacroLine({ label, value, color }) {
   return (
     <div className="macro-line">
@@ -519,6 +799,10 @@ function MacroLine({ label, value, color }) {
       <strong>{Number(value).toFixed(0)} <small>g</small></strong>
     </div>
   );
+}
+
+function HealthBadge({ score, note }) {
+  return <span className="health-badge" title={note || 'Food-quality score'}>Quality {score}/100</span>;
 }
 
 function WeighInsView({ weighIns, busy, onSave }) {
@@ -760,6 +1044,21 @@ function App() {
     }
   }
 
+  async function analyzePhoto(formData) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      return await apiRequest('/api/meals/analyze', { passcode, method: 'POST', body: formData });
+    } catch (requestError) {
+      if (requestError instanceof UnauthorizedError) signOut(requestError.message);
+      else setError(requestError.message);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function perform(action, successMessage) {
     setBusy(true);
     setError('');
@@ -851,6 +1150,15 @@ function App() {
             onWeighInSave={(payload) => perform(
               () => apiRequest('/api/weigh-ins', { passcode, method: 'POST', body: payload }),
               'Weigh-in saved.',
+            )}
+            onAnalyzePhoto={analyzePhoto}
+            onLogAnalyzedMeal={(payload) => perform(
+              () => apiRequest('/api/meals', { passcode, method: 'POST', body: payload }),
+              'Meal logged.',
+            )}
+            onSaveAnalyzedTemplate={(payload) => perform(
+              () => apiRequest('/api/saved-meals', { passcode, method: 'POST', body: payload }),
+              'Saved as a reusable template.',
             )}
           />
         )}
