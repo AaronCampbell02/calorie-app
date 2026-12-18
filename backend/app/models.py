@@ -21,3 +21,5 @@ class WeighInInput(BaseModel):
 
 class ProfileInput(BaseModel):
     current_calorie_goal: int | None = Field(default=None, gt=0)
+    target_weight_kg: float | None = Field(default=None, gt=0, le=1000)
+    weekly_rate_kg: float | None = Field(default=None, gt=0, le=10)

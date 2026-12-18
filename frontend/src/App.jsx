@@ -1,0 +1,709 @@
+import { useCallback, useEffect, useState } from 'react';
+import { apiRequest, UnauthorizedError } from './api.js';
+
+const PASSCODE_KEY = 'daywell-passcode';
+const TABS = [
+  { id: 'today', label: 'Today', mark: '01' },
+  { id: 'weigh-ins', label: 'Weigh-ins', mark: '02' },
+  { id: 'profile', label: 'Profile', mark: '03' },
+];
+
+const nowForInput = () => {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000)
+    .toISOString()
+    .slice(0, 16);
+};
+
+const toInputDateTime = (value) => {
+  if (!value) return nowForInput();
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
+    .toISOString()
+    .slice(0, 16);
+};
+
+const fromInputDateTime = (value) => new Date(value).toISOString();
+
+function formatDate(value) {
+  if (!value) return '';
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const date = new Date(dateOnly ? `${value}T12:00:00` : value);
+  return new Intl.DateTimeFormat(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  }).format(date);
+}
+
+function formatDateTime(value) {
+  return new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(new Date(value));
+}
+
+function getMealPayload(form) {
+  return {
+    name: form.name.trim(),
+    calories: Number(form.calories),
+    protein_g: Number(form.protein_g || 0),
+    carbohydrates_g: Number(form.carbohydrates_g || 0),
+    fat_g: Number(form.fat_g || 0),
+    eaten_at: fromInputDateTime(form.eaten_at),
+  };
+}
+
+function getWeighInPayload(form) {
+  return {
+    weight_kg: Number(form.weight_kg),
+    measured_at: fromInputDateTime(form.measured_at),
+  };
+}
+
+function UnlockScreen({ onUnlock, message, busy }) {
+  const [value, setValue] = useState('');
+  return (
+    <main className="unlock-screen">
+      <div className="unlock-card">
+        <div className="brand-mark" aria-hidden="true">D</div>
+        <p className="eyebrow">YOUR DAILY PRACTICE</p>
+        <h1>Welcome to Daywell.</h1>
+        <p className="muted-copy">A little clarity, one day at a time.</p>
+        <form
+          className="stack-form unlock-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onUnlock(value);
+          }}
+        >
+          <label>
+            App passcode
+            <input
+              autoFocus
+              autoComplete="current-password"
+              type="password"
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+              required
+            />
+          </label>
+          {message && <p className="form-error" role="alert">{message}</p>}
+          <button className="button button-primary button-wide" disabled={busy}>
+            {busy ? 'Unlocking…' : 'Unlock'}
+          </button>
+        </form>
+      </div>
+      <p className="unlock-footnote">Your passcode stays in this browser.</p>
+    </main>
+  );
+}
+
+function NumberField({ label, name, value, onChange, min = '0', step = '1', suffix, required = true }) {
+  return (
+    <label>
+      {label}
+      <span className="input-with-suffix">
+        <input
+          name={name}
+          type="number"
+          min={min}
+          step={step}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          required={required}
+        />
+        {suffix && <span>{suffix}</span>}
+      </span>
+    </label>
+  );
+}
+
+function MealForm({ initial, busy, onSave, onCancel }) {
+  const [values, setValues] = useState(() => ({
+    name: initial?.name ?? '',
+    calories: initial?.calories ?? '',
+    protein_g: initial?.protein_g ?? 0,
+    carbohydrates_g: initial?.carbohydrates_g ?? 0,
+    fat_g: initial?.fat_g ?? 0,
+    eaten_at: toInputDateTime(initial?.eaten_at),
+  }));
+  const update = (name) => (value) => setValues((current) => ({ ...current, [name]: value }));
+
+  return (
+    <form
+      className="stack-form editor-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSave(getMealPayload(values));
+      }}
+    >
+      <label>
+        Meal name
+        <input
+          autoFocus
+          maxLength="200"
+          value={values.name}
+          onChange={(event) => update('name')(event.target.value)}
+          placeholder="e.g. yoghurt and berries"
+          required
+        />
+      </label>
+      <div className="form-grid form-grid-two">
+        <NumberField label="Calories" name="calories" value={values.calories} onChange={update('calories')} suffix="kcal" />
+        <label>
+          Time
+          <input type="datetime-local" value={values.eaten_at} onChange={(event) => update('eaten_at')(event.target.value)} required />
+        </label>
+      </div>
+      <p className="field-caption">Macros · grams</p>
+      <div className="form-grid form-grid-three">
+        <NumberField label="Protein" name="protein_g" value={values.protein_g} onChange={update('protein_g')} step="0.1" suffix="g" />
+        <NumberField label="Carbs" name="carbohydrates_g" value={values.carbohydrates_g} onChange={update('carbohydrates_g')} step="0.1" suffix="g" />
+        <NumberField label="Fat" name="fat_g" value={values.fat_g} onChange={update('fat_g')} step="0.1" suffix="g" />
+      </div>
+      <div className="form-actions">
+        <button className="button button-primary" disabled={busy}>{busy ? 'Saving…' : initial ? 'Save changes' : 'Add meal'}</button>
+        <button className="button button-quiet" type="button" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+function WeighInForm({ initial, busy, onSave, onCancel, compact = false }) {
+  const [weight, setWeight] = useState(initial?.weight_kg ?? '');
+  const [measuredAt, setMeasuredAt] = useState(toInputDateTime(initial?.measured_at));
+  return (
+    <form
+      className={`weigh-form${compact ? ' weigh-form-compact' : ''}`}
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSave(getWeighInPayload({ weight_kg: weight, measured_at: measuredAt }));
+      }}
+    >
+      <label>
+        Weight
+        <span className="input-with-suffix">
+          <input type="number" min="0.1" max="1000" step="0.01" value={weight} onChange={(event) => setWeight(event.target.value)} placeholder="68.5" required autoFocus={Boolean(initial)} />
+          <span>kg</span>
+        </span>
+      </label>
+      <label>
+        Date and time
+        <input type="datetime-local" value={measuredAt} onChange={(event) => setMeasuredAt(event.target.value)} required />
+      </label>
+      <div className="form-actions">
+        <button className="button button-primary" disabled={busy}>{busy ? 'Saving…' : initial ? 'Save changes' : 'Log weight'}</button>
+        {onCancel && <button className="button button-quiet" type="button" onClick={onCancel}>Cancel</button>}
+      </div>
+    </form>
+  );
+}
+
+function TodayView({ today, weighIns, busy, onMealSave, onMealDelete, onWeighInSave }) {
+  const [editingMeal, setEditingMeal] = useState(null);
+  const [addingMeal, setAddingMeal] = useState(false);
+  const [showWeightForm, setShowWeightForm] = useState(false);
+  const goal = today?.current_calorie_goal;
+  const eaten = today?.totals?.calories ?? 0;
+  const remaining = goal == null ? null : goal - eaten;
+  const latestWeight = weighIns[0];
+
+  return (
+    <>
+      <section className="day-intro">
+        <div>
+          <p className="eyebrow">A FRESH START, EVERY DAY</p>
+          <h1>{formatDate(today?.date) || 'Today'}</h1>
+        </div>
+        <div className="date-chip"><span className="pulse-dot" /> On track, your way</div>
+      </section>
+
+      <section className="summary-grid" aria-label="Today's nutrition summary">
+        <article className="card calorie-card">
+          <div className="card-topline">
+            <span className="eyebrow">CALORIES LEFT</span>
+            <span className="tiny-mark">TODAY</span>
+          </div>
+          <div className="calorie-number">
+            {remaining == null ? '—' : Math.max(remaining, 0).toLocaleString()}
+            {remaining != null && <span> kcal</span>}
+          </div>
+          <p className="calorie-caption">
+            {goal == null
+              ? 'Set a daily goal in your profile to see what remains.'
+              : remaining < 0
+                ? `${Math.abs(remaining).toLocaleString()} kcal over your ${goal.toLocaleString()} kcal goal`
+                : `${eaten.toLocaleString()} of ${goal.toLocaleString()} kcal logged`}
+          </p>
+          <div className="calorie-track"><span style={{ width: `${goal ? Math.min((eaten / goal) * 100, 100) : 0}%` }} /></div>
+        </article>
+
+        <article className="card macro-card">
+          <div className="card-topline">
+            <span className="eyebrow">MACROS SO FAR</span>
+            <span className="tiny-mark">GRAMS</span>
+          </div>
+          <div className="macro-list">
+            <MacroLine label="Protein" value={today?.totals?.protein_g ?? 0} color="protein" />
+            <MacroLine label="Carbs" value={today?.totals?.carbohydrates_g ?? 0} color="carbs" />
+            <MacroLine label="Fat" value={today?.totals?.fat_g ?? 0} color="fat" />
+          </div>
+        </article>
+      </section>
+
+      <section className="section-block">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">NOURISHMENT</p>
+            <h2>Meals <span className="count-pill">{today?.meals?.length ?? 0}</span></h2>
+          </div>
+          {!addingMeal && !editingMeal && (
+            <button className="button button-outline" onClick={() => setAddingMeal(true)}><span aria-hidden="true">＋</span> Add meal</button>
+          )}
+        </div>
+
+        {(addingMeal || editingMeal) && (
+          <article className="card form-card">
+            <div className="form-card-heading">
+              <p className="eyebrow">{editingMeal ? 'EDIT ENTRY' : 'NEW ENTRY'}</p>
+              <h3>{editingMeal ? 'A small adjustment.' : 'What did you have?'}</h3>
+            </div>
+            <MealForm
+              key={editingMeal?.id ?? 'new-meal'}
+              initial={editingMeal}
+              busy={busy}
+              onSave={async (payload) => {
+                const saved = await onMealSave(payload, editingMeal?.id);
+                if (saved) { setEditingMeal(null); setAddingMeal(false); }
+              }}
+              onCancel={() => { setEditingMeal(null); setAddingMeal(false); }}
+            />
+          </article>
+        )}
+
+        <div className="meal-list">
+          {today?.meals?.length ? today.meals.map((meal) => (
+            <article className="card meal-row" key={meal.id}>
+              <div className="meal-icon" aria-hidden="true">{meal.name.trim().slice(0, 1).toUpperCase()}</div>
+              <div className="meal-main">
+                <div className="meal-title-line">
+                  <h3>{meal.name}</h3>
+                  <span className="meal-calories">{meal.calories.toLocaleString()} <small>kcal</small></span>
+                </div>
+                <p className="meal-meta">
+                  {new Date(meal.eaten_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                  <span>·</span> P {Number(meal.protein_g).toFixed(0)}g
+                  <span>·</span> C {Number(meal.carbohydrates_g).toFixed(0)}g
+                  <span>·</span> F {Number(meal.fat_g).toFixed(0)}g
+                </p>
+                <div className="row-actions">
+                  <button className="text-button" onClick={() => { setEditingMeal(meal); setAddingMeal(false); }}>Edit</button>
+                  <button className="text-button text-button-danger" onClick={() => onMealDelete(meal.id)}>Delete</button>
+                </div>
+              </div>
+            </article>
+          )) : !addingMeal && (
+            <div className="empty-state">
+              <span className="empty-sun" aria-hidden="true">✳</span>
+              <p>Your first meal is a good place to begin.</p>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="section-block weight-quick-section">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">A MOMENT TO CHECK IN</p>
+            <h2>Weight</h2>
+          </div>
+          {!showWeightForm && <button className="button button-outline" onClick={() => setShowWeightForm(true)}>＋ Log today</button>}
+        </div>
+        <article className="card quick-weight-card">
+          <div className="weight-stamp" aria-hidden="true">↗</div>
+          <div className="quick-weight-copy">
+            <p className="eyebrow">LATEST ENTRY</p>
+            {latestWeight ? (
+              <strong>{Number(latestWeight.weight_kg).toFixed(1)} <span>kg</span></strong>
+            ) : (
+              <strong className="weight-empty">No weigh-ins yet</strong>
+            )}
+            {latestWeight && <p>{formatDate(latestWeight.measured_at)}</p>}
+          </div>
+          {showWeightForm && (
+            <div className="quick-weight-editor">
+              <WeighInForm
+                compact
+                busy={busy}
+                onCancel={() => setShowWeightForm(false)}
+                onSave={async (payload) => {
+                  const saved = await onWeighInSave(payload);
+                  if (saved) setShowWeightForm(false);
+                }}
+              />
+            </div>
+          )}
+        </article>
+      </section>
+    </>
+  );
+}
+
+function MacroLine({ label, value, color }) {
+  return (
+    <div className="macro-line">
+      <span className={`macro-dot ${color}`} />
+      <span>{label}</span>
+      <strong>{Number(value).toFixed(0)} <small>g</small></strong>
+    </div>
+  );
+}
+
+function WeighInsView({ weighIns, busy, onSave }) {
+  const [editingId, setEditingId] = useState(null);
+  const [adding, setAdding] = useState(false);
+
+  return (
+    <>
+      <section className="page-intro">
+        <p className="eyebrow">THE LONGER VIEW</p>
+        <div className="section-heading section-heading-page">
+          <h1>Weigh-ins</h1>
+          {!adding && !editingId && <button className="button button-outline" onClick={() => setAdding(true)}>＋ Add entry</button>}
+        </div>
+        <p className="muted-copy">A single reading is just a moment. Keep showing up.</p>
+      </section>
+
+      {(adding || editingId) && (
+        <article className="card form-card weigh-editor-card">
+          <div className="form-card-heading">
+            <p className="eyebrow">{editingId ? 'EDIT ENTRY' : 'NEW ENTRY'}</p>
+            <h3>{editingId ? 'Update your check-in.' : 'Log a weigh-in.'}</h3>
+          </div>
+          <WeighInForm
+            key={editingId ?? 'new-weigh-in'}
+            initial={weighIns.find((entry) => entry.id === editingId)}
+            busy={busy}
+            onCancel={() => { setEditingId(null); setAdding(false); }}
+            onSave={async (payload) => {
+              const saved = await onSave(payload, editingId);
+              if (saved) { setEditingId(null); setAdding(false); }
+            }}
+          />
+        </article>
+      )}
+
+      <div className="section-heading history-heading">
+        <div>
+          <p className="eyebrow">YOUR RECORD</p>
+          <h2>Recent history</h2>
+        </div>
+        <span className="history-count">{weighIns.length} entries</span>
+      </div>
+      <div className="history-list">
+        {weighIns.length ? weighIns.map((entry) => (
+          <article className="card history-row" key={entry.id}>
+            <div className="history-date-mark"><span />{formatDate(entry.measured_at)}</div>
+            <div className="history-value">{Number(entry.weight_kg).toFixed(1)} <small>kg</small></div>
+            <button className="button button-quiet button-small" onClick={() => { setEditingId(entry.id); setAdding(false); }}>Edit</button>
+          </article>
+        )) : (
+          <div className="empty-state empty-state-card">
+            <span className="empty-sun" aria-hidden="true">✳</span>
+            <p>Your weigh-ins will find a home here.</p>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+function ProfileView({ profile, busy, onSave, onSignOut }) {
+  const [editing, setEditing] = useState(false);
+  const [values, setValues] = useState({ current_calorie_goal: '', target_weight_kg: '', weekly_rate_kg: '' });
+
+  useEffect(() => {
+    setValues({
+      current_calorie_goal: profile?.current_calorie_goal ?? '',
+      target_weight_kg: profile?.target_weight_kg ?? '',
+      weekly_rate_kg: profile?.weekly_rate_kg ?? '',
+    });
+  }, [profile]);
+
+  const update = (field) => (value) => setValues((current) => ({ ...current, [field]: value }));
+  const displayNumber = (value, suffix) => value == null || value === '' ? 'Not set' : `${Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${suffix}`;
+
+  return (
+    <>
+      <section className="page-intro">
+        <p className="eyebrow">YOUR OWN PACE</p>
+        <div className="section-heading section-heading-page">
+          <h1>Profile</h1>
+          {!editing && <button className="button button-outline" onClick={() => setEditing(true)}>Edit goals</button>}
+        </div>
+        <p className="muted-copy">Keep your destination in view, without rushing the journey.</p>
+      </section>
+
+      {editing ? (
+        <article className="card form-card profile-card">
+          <div className="form-card-heading">
+            <p className="eyebrow">YOUR TARGETS</p>
+            <h3>Make these yours.</h3>
+          </div>
+          <form
+            className="stack-form"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              const result = await onSave({
+                current_calorie_goal: values.current_calorie_goal ? Number(values.current_calorie_goal) : null,
+                target_weight_kg: values.target_weight_kg ? Number(values.target_weight_kg) : null,
+                weekly_rate_kg: values.weekly_rate_kg ? Number(values.weekly_rate_kg) : null,
+              });
+              if (result) setEditing(false);
+            }}
+          >
+            <NumberField label="Current calorie goal" name="current_calorie_goal" value={values.current_calorie_goal} onChange={update('current_calorie_goal')} min="1" suffix="kcal / day" />
+            <div className="form-grid form-grid-two">
+              <NumberField label="Target weight" name="target_weight_kg" value={values.target_weight_kg} onChange={update('target_weight_kg')} min="0.1" step="0.1" suffix="kg" required={false} />
+              <NumberField label="Weekly rate" name="weekly_rate_kg" value={values.weekly_rate_kg} onChange={update('weekly_rate_kg')} min="0.1" step="0.1" suffix="kg / week" required={false} />
+            </div>
+            <p className="form-hint">These are your reference goals. Calorie adjustments are not automated.</p>
+            <div className="form-actions">
+              <button className="button button-primary" disabled={busy}>{busy ? 'Saving…' : 'Save goals'}</button>
+              <button className="button button-quiet" type="button" onClick={() => setEditing(false)}>Cancel</button>
+            </div>
+          </form>
+        </article>
+      ) : (
+        <section className="profile-summary">
+          <article className="card profile-feature">
+            <span className="profile-orbit" aria-hidden="true">◎</span>
+            <p className="eyebrow">DAILY CALORIE GOAL</p>
+            <strong>{displayNumber(profile?.current_calorie_goal, 'kcal')}</strong>
+            <p>A steady reference for today.</p>
+          </article>
+          <article className="card profile-detail">
+            <div className="detail-mark">01</div>
+            <div><p className="eyebrow">TARGET WEIGHT</p><strong>{displayNumber(profile?.target_weight_kg, 'kg')}</strong></div>
+          </article>
+          <article className="card profile-detail">
+            <div className="detail-mark">02</div>
+            <div><p className="eyebrow">WEEKLY RATE</p><strong>{displayNumber(profile?.weekly_rate_kg, 'kg / week')}</strong></div>
+          </article>
+          <p className="form-hint profile-note">Goal values are saved to your private profile. No adaptive calorie math is active.</p>
+        </section>
+      )}
+
+      <section className="account-card">
+        <div className="account-copy">
+          <span className="account-lock" aria-hidden="true">⌑</span>
+          <div><strong>Private to you</strong><p>Your app passcode protects every saved entry.</p></div>
+        </div>
+        <button className="text-button" onClick={onSignOut}>Sign out / change passcode</button>
+      </section>
+    </>
+  );
+}
+
+function App() {
+  const [passcode, setPasscode] = useState(() => window.localStorage.getItem(PASSCODE_KEY) ?? '');
+  const [authMessage, setAuthMessage] = useState('');
+  const [activeTab, setActiveTab] = useState('today');
+  const [today, setToday] = useState(null);
+  const [weighIns, setWeighIns] = useState([]);
+  const [profile, setProfile] = useState(null);
+  const [loading, setLoading] = useState(Boolean(passcode));
+  const [busy, setBusy] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const signOut = useCallback((message = 'Enter your app passcode to continue.') => {
+    window.localStorage.removeItem(PASSCODE_KEY);
+    setPasscode('');
+    setToday(null);
+    setWeighIns([]);
+    setProfile(null);
+    setError('');
+    setNotice('');
+    setAuthMessage(message);
+    setLoading(false);
+  }, []);
+
+  const loadData = useCallback(async (code) => {
+    const [todayData, weighInData, profileData] = await Promise.all([
+      apiRequest('/api/today', { passcode: code }),
+      apiRequest('/api/weigh-ins', { passcode: code }),
+      apiRequest('/api/profile', { passcode: code }),
+    ]);
+    setToday(todayData);
+    setWeighIns(weighInData);
+    setProfile(profileData);
+  }, []);
+
+  useEffect(() => {
+    if (!passcode) return undefined;
+    let active = true;
+    setLoading(true);
+    setError('');
+    loadData(passcode)
+      .catch((requestError) => {
+        if (!active) return;
+        if (requestError instanceof UnauthorizedError) {
+          signOut(requestError.message);
+        } else {
+          setError(requestError.message);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [passcode, loadData, signOut]);
+
+  async function handleUnlock(candidate) {
+    setUnlocking(true);
+    setAuthMessage('');
+    try {
+      await apiRequest('/api/today', { passcode: candidate });
+      window.localStorage.setItem(PASSCODE_KEY, candidate);
+      setPasscode(candidate);
+      setLoading(true);
+      setError('');
+    } catch (requestError) {
+      setAuthMessage(requestError instanceof UnauthorizedError ? 'That passcode did not match.' : requestError.message);
+    } finally {
+      setUnlocking(false);
+    }
+  }
+
+  async function refresh() {
+    await loadData(passcode);
+  }
+
+  async function retryLoad() {
+    setLoading(true);
+    setError('');
+    try {
+      await refresh();
+    } catch (requestError) {
+      if (requestError instanceof UnauthorizedError) signOut(requestError.message);
+      else setError(requestError.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function perform(action, successMessage) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await action();
+      await refresh();
+      setNotice(successMessage);
+      return result ?? true;
+    } catch (requestError) {
+      if (requestError instanceof UnauthorizedError) signOut(requestError.message);
+      else setError(requestError.message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!passcode) {
+    return <UnlockScreen onUnlock={handleUnlock} message={authMessage} busy={unlocking} />;
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="app-header">
+        <a className="wordmark" href="/" onClick={(event) => { event.preventDefault(); setActiveTab('today'); }}>
+          <span className="brand-mark brand-mark-small" aria-hidden="true">D</span>
+          <span>daywell<span className="wordmark-dot">.</span></span>
+        </a>
+        <button className="header-signout" onClick={() => signOut()}>Sign out</button>
+      </header>
+
+      {loading && <div className="loading-strip"><span /> Gathering your day…</div>}
+      {error && (
+        <div className="app-alert" role="alert">
+          <span>{error}</span>
+          <button className="text-button" onClick={retryLoad}>Try again</button>
+        </div>
+      )}
+      {notice && <div className="app-notice" role="status">{notice}</div>}
+
+      <main className="main-content">
+        {activeTab === 'today' && (
+          <TodayView
+            today={today}
+            weighIns={weighIns}
+            busy={busy}
+            onMealSave={(payload, mealId) => perform(
+              () => apiRequest(mealId ? `/api/meals/${mealId}` : '/api/meals', {
+                passcode,
+                method: mealId ? 'PUT' : 'POST',
+                body: payload,
+              }),
+              mealId ? 'Meal updated.' : 'Meal added.',
+            )}
+            onMealDelete={(mealId) => perform(
+              () => apiRequest(`/api/meals/${mealId}`, { passcode, method: 'DELETE' }),
+              'Meal deleted.',
+            )}
+            onWeighInSave={(payload) => perform(
+              () => apiRequest('/api/weigh-ins', { passcode, method: 'POST', body: payload }),
+              'Weigh-in saved.',
+            )}
+          />
+        )}
+        {activeTab === 'weigh-ins' && (
+          <WeighInsView
+            weighIns={weighIns}
+            busy={busy}
+            onSave={(payload, id) => perform(
+              () => apiRequest(id ? `/api/weigh-ins/${id}` : '/api/weigh-ins', {
+                passcode,
+                method: id ? 'PUT' : 'POST',
+                body: payload,
+              }),
+              id ? 'Weigh-in updated.' : 'Weigh-in saved.',
+            )}
+          />
+        )}
+        {activeTab === 'profile' && (
+          <ProfileView
+            profile={profile}
+            busy={busy}
+            onSignOut={() => signOut()}
+            onSave={(payload) => perform(
+              () => apiRequest('/api/profile', { passcode, method: 'PUT', body: payload }),
+              'Profile saved.',
+            )}
+          />
+        )}
+      </main>
+
+      <nav className="bottom-nav" aria-label="Main navigation">
+        {TABS.map((tab) => (
+          <button
+            className={`nav-tab${activeTab === tab.id ? ' nav-tab-active' : ''}`}
+            key={tab.id}
+            onClick={() => { setActiveTab(tab.id); setError(''); setNotice(''); }}
+            aria-current={activeTab === tab.id ? 'page' : undefined}
+          >
+            <span className="nav-mark" aria-hidden="true">{tab.mark}</span>
+            <span>{tab.label}</span>
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+export default App;

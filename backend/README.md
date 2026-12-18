@@ -57,6 +57,7 @@ Invoke-RestMethod http://127.0.0.1:8000/api/meals -Method Post -Headers $headers
 ```
 
 The remaining write routes accept JSON: `POST /api/weigh-ins` with
-`weight_kg`, and `PUT /api/profile` with `current_calorie_goal`. Meal and
-weigh-in timestamps are optional ISO 8601 values; omitted timestamps use the
-current time.
+`weight_kg`, `PUT /api/weigh-ins/{id}` to edit a weigh-in, and `PUT /api/profile`
+with `current_calorie_goal`, `target_weight_kg`, and `weekly_rate_kg`. Profile
+measurements are in kilograms. Meal and weigh-in timestamps are optional ISO
+8601 values; omitted timestamps use the current time.

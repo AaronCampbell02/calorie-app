@@ -150,26 +150,52 @@ def create_weigh_in(weigh_in: WeighInInput) -> dict[str, Any]:
         ).fetchone()
 
 
+@protected.put("/api/weigh-ins/{weigh_in_id}")
+def update_weigh_in(weigh_in_id: int, weigh_in: WeighInInput) -> dict[str, Any]:
+    with get_connection() as connection:
+        updated = connection.execute(
+            f"""UPDATE weigh_ins SET weight_kg = %s,
+                measured_at = COALESCE(%s, measured_at)
+                WHERE id = %s RETURNING {WEIGH_IN_COLUMNS}""",
+            (weigh_in.weight_kg, weigh_in.measured_at, weigh_in_id),
+        ).fetchone()
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Weigh-in not found")
+    return updated
+
+
 @protected.get("/api/profile")
-def get_profile() -> dict[str, int | None]:
+def get_profile() -> dict[str, int | float | None]:
     with get_connection() as connection:
         profile = connection.execute(
-            "SELECT current_calorie_goal FROM profile WHERE id = 1"
+            """SELECT current_calorie_goal, target_weight_kg, weekly_rate_kg
+                FROM profile WHERE id = 1"""
         ).fetchone()
-    return profile or {"current_calorie_goal": None}
+    return profile or {
+        "current_calorie_goal": None,
+        "target_weight_kg": None,
+        "weekly_rate_kg": None,
+    }
 
 
 @protected.put("/api/profile")
-def update_profile(profile: ProfileInput) -> dict[str, int | None]:
+def update_profile(profile: ProfileInput) -> dict[str, int | float | None]:
     with get_connection() as connection:
         return connection.execute(
-            """INSERT INTO profile (id, current_calorie_goal)
-                VALUES (1, %s)
+            """INSERT INTO profile
+                    (id, current_calorie_goal, target_weight_kg, weekly_rate_kg)
+                VALUES (1, %s, %s, %s)
                 ON CONFLICT (id) DO UPDATE SET
                     current_calorie_goal = EXCLUDED.current_calorie_goal,
+                    target_weight_kg = EXCLUDED.target_weight_kg,
+                    weekly_rate_kg = EXCLUDED.weekly_rate_kg,
                     updated_at = CURRENT_TIMESTAMP
-                RETURNING current_calorie_goal""",
-            (profile.current_calorie_goal,),
+                RETURNING current_calorie_goal, target_weight_kg, weekly_rate_kg""",
+            (
+                profile.current_calorie_goal,
+                profile.target_weight_kg,
+                profile.weekly_rate_kg,
+            ),
         ).fetchone()
 
 

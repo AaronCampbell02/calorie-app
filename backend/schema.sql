@@ -2,9 +2,18 @@ CREATE TABLE IF NOT EXISTS profile (
     id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
     current_calorie_goal INTEGER
         CHECK (current_calorie_goal IS NULL OR current_calorie_goal > 0),
+    target_weight_kg NUMERIC(7, 3)
+        CHECK (target_weight_kg IS NULL OR target_weight_kg > 0),
+    weekly_rate_kg NUMERIC(6, 3)
+        CHECK (weekly_rate_kg IS NULL OR weekly_rate_kg > 0),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE profile ADD COLUMN IF NOT EXISTS target_weight_kg NUMERIC(7, 3)
+    CHECK (target_weight_kg IS NULL OR target_weight_kg > 0);
+ALTER TABLE profile ADD COLUMN IF NOT EXISTS weekly_rate_kg NUMERIC(6, 3)
+    CHECK (weekly_rate_kg IS NULL OR weekly_rate_kg > 0);
 
 CREATE TABLE IF NOT EXISTS meals (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
