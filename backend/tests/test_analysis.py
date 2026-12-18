@@ -1,7 +1,12 @@
 import unittest
 from datetime import date
 
-from app.analysis import adaptive_tdee_estimate, build_weight_trend, formula_tdee
+from app.analysis import (
+    adaptive_tdee_estimate,
+    build_weight_trend,
+    calculate_daily_target,
+    formula_tdee,
+)
 
 
 class AnalysisMathTests(unittest.TestCase):
@@ -27,6 +32,13 @@ class AnalysisMathTests(unittest.TestCase):
     def test_adaptive_tdee_requires_history_and_uses_7700_kcal_per_kg(self):
         self.assertIsNone(adaptive_tdee_estimate(2200, 13, 28, 80, 79.6))
         self.assertEqual(adaptive_tdee_estimate(2200, 14, 28, 80, 79.6), 2310)
+
+    def test_daily_target_adjustments_and_manual_override(self):
+        self.assertEqual(calculate_daily_target(2000, None, "lose", 0.5), 1450)
+        self.assertEqual(calculate_daily_target(2000, None, "gain", 0.5), 2550)
+        self.assertEqual(calculate_daily_target(2000, None, "maintain", 0.5), 2000)
+        self.assertEqual(calculate_daily_target(2000, 1800, "gain", 1), 1800)
+        self.assertIsNone(calculate_daily_target(None, None, "lose", 0.5))
 
 
 if __name__ == "__main__":

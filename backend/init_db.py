@@ -28,6 +28,14 @@ def main() -> None:
                     ON CONFLICT (date) DO NOTHING""",
                 (os.getenv("APP_TIMEZONE", "UTC"),),
             )
+            connection.execute(
+                """UPDATE user_profile AS current_profile
+                    SET manual_calorie_target = legacy_profile.current_calorie_goal
+                    FROM profile AS legacy_profile
+                    WHERE current_profile.id = 1 AND legacy_profile.id = 1
+                        AND current_profile.manual_calorie_target IS NULL
+                        AND legacy_profile.current_calorie_goal IS NOT NULL"""
+            )
     except psycopg.Error as exc:
         raise SystemExit(f"Schema initialization failed: {exc}") from exc
 

@@ -25,7 +25,12 @@ from starlette.concurrency import run_in_threadpool
 
 from .auth import require_passcode
 from .database import get_connection
-from .analysis import adaptive_tdee_estimate, build_weight_trend, formula_tdee
+from .analysis import (
+    adaptive_tdee_estimate,
+    build_weight_trend,
+    calculate_daily_target,
+    formula_tdee,
+)
 from .dates import local_date_for_datetime, local_datetime_on_day, local_day_window
 from .models import (
     MealInput,
@@ -101,6 +106,73 @@ def _sync_legacy_weigh_in(connection: Any, day: date, weight_kg: float) -> None:
         )
 
 
+def _maintenance_and_target(connection: Any) -> dict[str, Any]:
+    """Use one fixed 30-day calibration window for every app surface."""
+    today, _, end = local_day_window()
+    start_day = today - timedelta(days=29)
+    _, start, _ = local_day_window(start_day)
+    meal_rows = connection.execute(
+        "SELECT eaten_at, calories FROM meals WHERE eaten_at >= %s AND eaten_at < %s",
+        (start, end),
+    ).fetchall()
+    weight_rows = connection.execute(
+        "SELECT date, weight_kg FROM weight_logs WHERE date <= %s ORDER BY date",
+        (today,),
+    ).fetchall()
+    profile = connection.execute(
+        """SELECT sex, age, height_cm, activity_level, goal,
+                target_rate_kg_per_week, manual_calorie_target
+            FROM user_profile WHERE id = 1"""
+    ).fetchone() or {}
+
+    daily_calories: dict[date, int] = {}
+    for meal in meal_rows:
+        meal_day = local_date_for_datetime(meal["eaten_at"])
+        daily_calories[meal_day] = daily_calories.get(meal_day, 0) + meal["calories"]
+    logged_days = len(daily_calories)
+    average_calories = (
+        sum(daily_calories.values()) / logged_days if logged_days else None
+    )
+    weights = [
+        {"date": row["date"], "weight_kg": _number(row["weight_kg"])}
+        for row in weight_rows
+        if row["date"] >= start_day
+    ]
+    weight_span = (weights[-1]["date"] - weights[0]["date"]).days if len(weights) >= 2 else 0
+    trend = build_weight_trend(start_day, today, weights)
+    trend_by_day = {point["date"]: point["trend_kg"] for point in trend}
+    adaptive = adaptive_tdee_estimate(
+        average_calories,
+        logged_days,
+        weight_span,
+        trend_by_day.get(weights[0]["date"]) if weights else None,
+        trend_by_day.get(weights[-1]["date"]) if weights else None,
+    )
+    latest_weight = weight_rows[-1] if weight_rows else None
+    formula = formula_tdee(
+        profile.get("sex"),
+        profile.get("age"),
+        _number(profile.get("height_cm")) or None,
+        profile.get("activity_level"),
+        _number(latest_weight["weight_kg"]) if latest_weight else None,
+    )
+    maintenance = adaptive if adaptive is not None else formula
+    source = "adaptive" if adaptive is not None else "formula"
+
+    daily_target = calculate_daily_target(
+        maintenance,
+        profile.get("manual_calorie_target"),
+        profile.get("goal"),
+        profile.get("target_rate_kg_per_week"),
+    )
+
+    return {
+        "maintenance_kcal": maintenance,
+        "daily_target_kcal": daily_target,
+        "maintenance_source": source,
+    }
+
+
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -116,9 +188,7 @@ def get_today(day: date | None = Query(default=None, alias="date")) -> dict[str,
                 ORDER BY eaten_at DESC, id DESC""",
             (start, end),
         ).fetchall()
-        profile = connection.execute(
-            "SELECT current_calorie_goal FROM profile WHERE id = 1"
-        ).fetchone()
+        targets = _maintenance_and_target(connection)
         latest_weigh_in = connection.execute(
             f"""SELECT {WEIGH_IN_COLUMNS} FROM weigh_ins
                 ORDER BY measured_at DESC, id DESC LIMIT 1"""
@@ -139,7 +209,8 @@ def get_today(day: date | None = Query(default=None, alias="date")) -> dict[str,
         "meals": meals,
         "totals": totals,
         "daily_health_score": round(sum(scored_meals) / len(scored_meals), 1) if scored_meals else None,
-        "current_calorie_goal": profile["current_calorie_goal"] if profile else None,
+        "current_calorie_goal": targets["daily_target_kcal"],
+        **targets,
         "latest_weigh_in": latest_weigh_in,
     }
 
@@ -164,6 +235,22 @@ def create_weight_log(weight: WeightLogInput) -> dict[str, Any]:
         logged = _upsert_weight_log(connection, weight.date, weight.weight_kg)
         _sync_legacy_weigh_in(connection, weight.date, weight.weight_kg)
     return logged
+
+
+@protected.delete("/api/weights/{weight_date}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_weight_log(weight_date: date) -> Response:
+    _, start, end = local_day_window(weight_date)
+    with get_connection() as connection:
+        deleted = connection.execute(
+            "DELETE FROM weight_logs WHERE date = %s RETURNING date", (weight_date,)
+        ).fetchone()
+        connection.execute(
+            "DELETE FROM weigh_ins WHERE measured_at >= %s AND measured_at < %s",
+            (start, end),
+        )
+    if deleted is None:
+        raise HTTPException(status_code=404, detail="Weight entry not found")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @protected.get("/api/analysis")
@@ -192,9 +279,7 @@ def get_analysis(
                     target_rate_kg_per_week, manual_calorie_target
                 FROM user_profile WHERE id = 1"""
         ).fetchone() or {}
-        legacy_profile = connection.execute(
-            "SELECT current_calorie_goal FROM profile WHERE id = 1"
-        ).fetchone() or {}
+        targets = _maintenance_and_target(connection)
 
     daily_totals: dict[date, dict[str, Any]] = {}
     for meal in meal_rows:
@@ -258,13 +343,12 @@ def get_analysis(
         user_profile.get("activity_level"),
         _number(latest_weight.get("weight_kg")) if latest_weight else None,
     )
-    active_tdee = adaptive_tdee if adaptive_tdee is not None else formula
-    tdee_source = "adaptive" if adaptive_tdee is not None else "formula"
+    active_tdee = targets["maintenance_kcal"]
+    tdee_source = targets["maintenance_source"]
     avg_surplus_deficit = (
-        round(avg_calories - active_tdee, 1)
-        if avg_calories is not None and active_tdee is not None else None
+        round(avg_calories - targets["maintenance_kcal"], 1)
+        if avg_calories is not None and targets["maintenance_kcal"] is not None else None
     )
-    calorie_target = user_profile.get("manual_calorie_target") or legacy_profile.get("current_calorie_goal")
 
     return {
         "range": day_range,
@@ -278,7 +362,8 @@ def get_analysis(
         "adaptive_tdee": adaptive_tdee,
         "active_tdee": active_tdee,
         "tdee_source": tdee_source,
-        "calorie_target": calorie_target,
+        "calorie_target": targets["daily_target_kcal"],
+        **targets,
         "avg_surplus_deficit": avg_surplus_deficit,
         "expected_change_kg_per_week": round(avg_surplus_deficit * 7 / 7700, 3) if avg_surplus_deficit is not None else None,
         "expected_change_kg_per_month": round(avg_surplus_deficit * 30 / 7700, 3) if avg_surplus_deficit is not None else None,
@@ -617,6 +702,7 @@ def get_profile() -> dict[str, Any]:
                     target_rate_kg_per_week, manual_calorie_target
                 FROM user_profile WHERE id = 1"""
         ).fetchone()
+        targets = _maintenance_and_target(connection)
     return {
         "current_calorie_goal": None,
         "target_weight_kg": None,
@@ -630,6 +716,7 @@ def get_profile() -> dict[str, Any]:
         "manual_calorie_target": None,
         **(legacy_profile or {}),
         **(user_profile or {}),
+        **targets,
     }
 
 
@@ -643,6 +730,9 @@ def update_profile(profile: ProfileInput) -> dict[str, Any]:
         if field in provided_fields
     ]
     values = profile.model_dump()
+    if "current_calorie_goal" in provided_fields and "manual_calorie_target" not in provided_fields:
+        values["manual_calorie_target"] = values["current_calorie_goal"]
+        user_fields.append("manual_calorie_target")
     with get_connection() as connection:
         if user_fields:
             assignments = ", ".join(f"{field} = %s" for field in user_fields)
@@ -657,6 +747,12 @@ def update_profile(profile: ProfileInput) -> dict[str, Any]:
             connection.execute(
                 f"UPDATE profile SET {assignments}, updated_at = CURRENT_TIMESTAMP WHERE id = 1",
                 tuple(values[field] for field in legacy_fields),
+            )
+        if "manual_calorie_target" in user_fields:
+            connection.execute("INSERT INTO profile (id) VALUES (1) ON CONFLICT (id) DO NOTHING")
+            connection.execute(
+                "UPDATE profile SET current_calorie_goal = %s, updated_at = CURRENT_TIMESTAMP WHERE id = 1",
+                (values["manual_calorie_target"],),
             )
     return get_profile()
 

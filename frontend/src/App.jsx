@@ -4,9 +4,8 @@ import { apiRequest, UnauthorizedError } from './api.js';
 const PASSCODE_KEY = 'daywell-passcode';
 const TABS = [
   { id: 'today', label: 'Today', mark: '01' },
-  { id: 'weigh-ins', label: 'Weigh-ins', mark: '02' },
-  { id: 'analysis', label: 'Analysis', mark: '03' },
-  { id: 'profile', label: 'Profile', mark: '04' },
+  { id: 'analysis', label: 'Analysis', mark: '02' },
+  { id: 'profile', label: 'Profile', mark: '03' },
 ];
 
 const nowForInput = () => {
@@ -257,11 +256,9 @@ function TodayView({
   selectedDate,
   currentDate,
   onSelectedDateChange,
-  weighIns,
   savedMeals,
   busy,
   onMealDelete,
-  onWeighInSave,
   onAnalyzePhoto,
   onLogAnalyzedMeal,
   onSaveAnalyzedTemplate,
@@ -273,11 +270,9 @@ function TodayView({
   const dateInputRef = useRef(null);
   const [aiFlowMode, setAiFlowMode] = useState('photo');
   const [editingSavedMeal, setEditingSavedMeal] = useState(null);
-  const [showWeightForm, setShowWeightForm] = useState(false);
-  const goal = today?.current_calorie_goal;
+  const goal = today?.daily_target_kcal;
   const eaten = today?.totals?.calories ?? 0;
   const remaining = goal == null ? null : goal - eaten;
-  const latestWeight = weighIns[0];
 
   return (
     <>
@@ -297,7 +292,7 @@ function TodayView({
       <section className="day-intro">
         <div>
           <p className="eyebrow">A FRESH START, EVERY DAY</p>
-          <h1>{formatDate(today?.date) || 'Today'}</h1>
+          <h1>{formatDate(selectedDate) || 'Today'}</h1>
         </div>
         <div className="date-chip"><span className="pulse-dot" /> On track, your way</div>
       </section>
@@ -311,6 +306,10 @@ function TodayView({
           <div className="calorie-number">
             {remaining == null ? '—' : Math.max(remaining, 0).toLocaleString()}
             {remaining != null && <span> kcal</span>}
+          </div>
+          <div className="today-target-pair">
+            <span>Maintenance <strong>{today?.maintenance_kcal == null ? '—' : `${Math.round(today.maintenance_kcal).toLocaleString()} kcal`}</strong></span>
+            <span>Daily Target <strong>{goal == null ? 'Set in Profile' : `${Math.round(goal).toLocaleString()} kcal`}</strong></span>
           </div>
           <p className="calorie-caption">
             {goal == null
@@ -420,40 +419,6 @@ function TodayView({
         </div>
       </section>
 
-      <section className="section-block weight-quick-section">
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow">A MOMENT TO CHECK IN</p>
-            <h2>Weight</h2>
-          </div>
-          {!showWeightForm && <button className="button button-outline" onClick={() => setShowWeightForm(true)}>＋ Log today</button>}
-        </div>
-        <article className="card quick-weight-card">
-          <div className="weight-stamp" aria-hidden="true">↗</div>
-          <div className="quick-weight-copy">
-            <p className="eyebrow">LATEST ENTRY</p>
-            {latestWeight ? (
-              <strong>{Number(latestWeight.weight_kg).toFixed(1)} <span>kg</span></strong>
-            ) : (
-              <strong className="weight-empty">No weigh-ins yet</strong>
-            )}
-            {latestWeight && <p>{formatDate(latestWeight.measured_at)}</p>}
-          </div>
-          {showWeightForm && (
-            <div className="quick-weight-editor">
-              <WeighInForm
-                compact
-                busy={busy}
-                onCancel={() => setShowWeightForm(false)}
-                onSave={async (payload) => {
-                  const saved = await onWeighInSave(payload);
-                  if (saved) setShowWeightForm(false);
-                }}
-              />
-            </div>
-          )}
-        </article>
-      </section>
     </>
   );
 }
@@ -801,84 +766,22 @@ function WeighInsView({ weighIns, busy, onSave }) {
 }
 
 function ProfileView({ profile, busy, onSave, onSignOut }) {
-  const [editing, setEditing] = useState(false);
-  const [values, setValues] = useState({ current_calorie_goal: '', target_weight_kg: '', weekly_rate_kg: '' });
-
-  useEffect(() => {
-    setValues({
-      current_calorie_goal: profile?.current_calorie_goal ?? '',
-      target_weight_kg: profile?.target_weight_kg ?? '',
-      weekly_rate_kg: profile?.weekly_rate_kg ?? '',
-    });
-  }, [profile]);
-
-  const update = (field) => (value) => setValues((current) => ({ ...current, [field]: value }));
-  const displayNumber = (value, suffix) => value == null || value === '' ? 'Not set' : `${Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${suffix}`;
-
   return (
     <>
       <section className="page-intro">
         <p className="eyebrow">YOUR OWN PACE</p>
-        <div className="section-heading section-heading-page">
-          <h1>Profile</h1>
-          {!editing && <button className="button button-outline" onClick={() => setEditing(true)}>Edit goals</button>}
-        </div>
-        <p className="muted-copy">Keep your destination in view, without rushing the journey.</p>
+        <div className="section-heading section-heading-page"><h1>Profile</h1></div>
+        <p className="muted-copy">One profile drives the maintenance estimate and daily target everywhere.</p>
       </section>
-
-      {editing ? (
-        <article className="card form-card profile-card">
-          <div className="form-card-heading">
-            <p className="eyebrow">YOUR TARGETS</p>
-            <h3>Make these yours.</h3>
-          </div>
-          <form
-            className="stack-form"
-            onSubmit={async (event) => {
-              event.preventDefault();
-              const result = await onSave({
-                current_calorie_goal: values.current_calorie_goal ? Number(values.current_calorie_goal) : null,
-                target_weight_kg: values.target_weight_kg ? Number(values.target_weight_kg) : null,
-                weekly_rate_kg: values.weekly_rate_kg ? Number(values.weekly_rate_kg) : null,
-              });
-              if (result) setEditing(false);
-            }}
-          >
-            <NumberField label="Current calorie goal" name="current_calorie_goal" value={values.current_calorie_goal} onChange={update('current_calorie_goal')} min="1" suffix="kcal / day" />
-            <div className="form-grid form-grid-two">
-              <NumberField label="Target weight" name="target_weight_kg" value={values.target_weight_kg} onChange={update('target_weight_kg')} min="0.1" step="0.1" suffix="kg" required={false} />
-              <NumberField label="Weekly rate" name="weekly_rate_kg" value={values.weekly_rate_kg} onChange={update('weekly_rate_kg')} min="0.1" step="0.1" suffix="kg / week" required={false} />
-            </div>
-            <p className="form-hint">These are your reference goals. Calorie adjustments are not automated.</p>
-            <div className="form-actions">
-              <button className="button button-primary" disabled={busy}>{busy ? 'Saving…' : 'Save goals'}</button>
-              <button className="button button-quiet" type="button" onClick={() => setEditing(false)}>Cancel</button>
-            </div>
-          </form>
-        </article>
-      ) : (
-        <section className="profile-summary">
-          <article className="card profile-feature">
-            <span className="profile-orbit" aria-hidden="true">◎</span>
-            <p className="eyebrow">DAILY CALORIE GOAL</p>
-            <strong>{displayNumber(profile?.current_calorie_goal, 'kcal')}</strong>
-            <p>A steady reference for today.</p>
-          </article>
-          <article className="card profile-detail">
-            <div className="detail-mark">01</div>
-            <div><p className="eyebrow">TARGET WEIGHT</p><strong>{displayNumber(profile?.target_weight_kg, 'kg')}</strong></div>
-          </article>
-          <article className="card profile-detail">
-            <div className="detail-mark">02</div>
-            <div><p className="eyebrow">WEEKLY RATE</p><strong>{displayNumber(profile?.weekly_rate_kg, 'kg / week')}</strong></div>
-          </article>
-          <p className="form-hint profile-note">Goal values are saved to your private profile. Adaptive TDEE estimates are shown in Analysis; calorie targets are not changed automatically.</p>
-        </section>
-      )}
-
+      <section className="section-block analysis-profile-section profile-page-form">
+        <div className="card profile-editor-card">
+          <div className="form-card-heading"><p className="eyebrow">PROFILE DETAILS</p><h3>Personalise your estimates.</h3></div>
+          <ProfileDetailsForm profile={profile} busy={busy} onSave={onSave} />
+        </div>
+      </section>
       <section className="account-card">
         <div className="account-copy">
-          <span className="account-lock" aria-hidden="true">⌑</span>
+          <span className="account-lock" aria-hidden="true">&#128274;</span>
           <div><strong>Private to you</strong><p>Your app passcode protects every saved entry.</p></div>
         </div>
         <button className="text-button" onClick={onSignOut}>Sign out / change passcode</button>
@@ -886,7 +789,6 @@ function ProfileView({ profile, busy, onSave, onSignOut }) {
     </>
   );
 }
-
 const ANALYSIS_RANGES = ['7d', '30d', '90d', '1y'];
 const ACTIVITY_OPTIONS = [
   ['sedentary', 'Sedentary'],
@@ -906,13 +808,14 @@ function AnalysisView({
   busy,
   analysisLoading,
   onWeightSave,
+  onWeightDelete,
   onProfileSave,
   onReload,
 }) {
   const [weightDate, setWeightDate] = useState(selectedDate);
   const [weightValue, setWeightValue] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
-  const target = analysis?.calorie_target ?? profile?.manual_calorie_target ?? profile?.current_calorie_goal;
+  const target = analysis?.daily_target_kcal ?? profile?.daily_target_kcal;
 
   useEffect(() => setWeightDate(selectedDate), [selectedDate]);
 
@@ -929,6 +832,11 @@ function AnalysisView({
     const result = await onProfileSave(payload);
     if (result) await onReload();
     return result;
+  }
+
+  async function deleteWeight(day) {
+    const result = await onWeightDelete(day);
+    if (result) await onReload();
   }
 
   const delta = analysis?.avg_calories != null && target != null
@@ -969,17 +877,18 @@ function AnalysisView({
           </div>
         </article>
         <article className="card analysis-summary-card">
-          <div className="analysis-card-title"><p className="eyebrow">ESTIMATED TDEE</p><span className={`tdee-badge ${analysis?.tdee_source === 'adaptive' ? 'tdee-adaptive' : ''}`}>{analysis?.tdee_source === 'adaptive' ? 'Adaptive' : 'Formula estimate — calibrating'}</span></div>
-          <strong>{analysis?.active_tdee == null ? '—' : `${Math.round(analysis.active_tdee).toLocaleString()} `}<small>{analysis?.active_tdee == null ? 'Complete profile' : 'kcal/day'}</small></strong>
-          {analysis?.formula_tdee == null && <button className="text-button analysis-profile-link" onClick={() => {
+          <div className="analysis-card-title"><p className="eyebrow">MAINTENANCE</p><span className={`tdee-badge ${analysis?.maintenance_source === 'adaptive' ? 'tdee-adaptive' : ''}`}>{analysis?.maintenance_source === 'adaptive' ? 'Adaptive' : 'Formula estimate — calibrating'}</span></div>
+          <strong>{analysis?.maintenance_kcal == null ? '—' : `${Math.round(analysis.maintenance_kcal).toLocaleString()} `}<small>{analysis?.maintenance_kcal == null ? 'Complete profile' : 'kcal/day'}</small></strong>
+          {analysis?.maintenance_kcal == null && <button className="text-button analysis-profile-link" onClick={() => {
             setProfileOpen(true);
             document.getElementById('analysis-profile-details')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
           }}>Fill in Profile details and log a weight</button>}
+          <span>Daily Target: {target == null ? 'Complete profile' : `${Math.round(target).toLocaleString()} kcal/day`}</span>
         </article>
         <article className="card analysis-summary-card">
           <p className="eyebrow">AVG SURPLUS / DEFICIT</p>
           <strong>{analysis?.avg_surplus_deficit == null ? '—' : `${Math.round(analysis.avg_surplus_deficit).toLocaleString()} `}<small>{analysis?.avg_surplus_deficit == null ? 'kcal/day' : 'kcal/day'}</small></strong>
-          <span>{analysis?.avg_surplus_deficit == null ? 'Needs logged calories and an estimated TDEE.' : analysis.avg_surplus_deficit > 0 ? 'Average intake above TDEE' : 'Average intake below TDEE'}</span>
+          <span>{analysis?.avg_surplus_deficit == null ? 'Needs logged calories and a maintenance estimate.' : analysis.avg_surplus_deficit > 0 ? 'Average intake above maintenance' : 'Average intake below maintenance'}</span>
         </article>
         <article className="card analysis-summary-card">
           <p className="eyebrow">EXPECTED WEIGHT CHANGE</p>
@@ -1005,6 +914,15 @@ function AnalysisView({
             <p className="trend-comparison">Expected: {analysis.expected_change_kg_per_week == null ? '—' : `${analysis.expected_change_kg_per_week.toFixed(2)} kg/week`} <span>·</span> Actual trend change: {analysis.actual_change_kg > 0 ? '+' : ''}{analysis.actual_change_kg.toFixed(2)} kg</p>
           )}
         </article>
+        <div className="recent-weight-list">
+          {weights.length ? [...weights].reverse().map((entry) => (
+            <div className="recent-weight-row" key={entry.date}>
+              <span>{formatDate(entry.date)}</span>
+              <strong>{Number(entry.weight_kg).toFixed(1)} kg</strong>
+              <button className="text-button text-button-danger" disabled={busy} onClick={() => deleteWeight(entry.date)}>Delete</button>
+            </div>
+          )) : <p className="form-hint">No weigh-ins in this range yet.</p>}
+        </div>
       </section>
 
       <section className="section-block analysis-chart-section">
@@ -1015,15 +933,15 @@ function AnalysisView({
           <div className="chart-legend">
             <span><i className="legend-dot calorie-dot" /> Daily calories</span>
             {target != null && <span><i className="legend-line target-line" /> Daily target</span>}
-            {analysis?.active_tdee != null && <span><i className="legend-line tdee-line" /> TDEE</span>}
+            {analysis?.maintenance_kcal != null && <span><i className="legend-line tdee-line" /> Maintenance</span>}
           </div>
-          <CaloriesChart data={analysis?.daily_calories ?? []} target={target} tdee={analysis?.active_tdee} />
+          <CaloriesChart data={analysis?.daily_calories ?? []} target={target} tdee={analysis?.maintenance_kcal} />
         </article>
       </section>
 
       <section className="section-block analysis-profile-section" id="analysis-profile-details">
         <details open={profileOpen} onToggle={(event) => setProfileOpen(event.currentTarget.open)}>
-          <summary><span><span className="eyebrow">PERSONAL DETAILS</span><strong>Profile details</strong></span><span className="profile-summary-action">Edit for formula TDEE</span></summary>
+          <summary><span><span className="eyebrow">PERSONAL DETAILS</span><strong>Profile details</strong></span><span className="profile-summary-action">Edit profile</span></summary>
           <ProfileDetailsForm profile={profile} busy={busy} onSave={saveProfile} />
         </details>
       </section>
@@ -1070,7 +988,7 @@ function CaloriesChart({ data, target, tdee }) {
   const barWidth = Math.max(1, step * 0.68);
   const y = (value) => pad.top + plotHeight - (Number(value) / max) * plotHeight;
   return (
-    <svg className="analysis-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Daily logged calories with target and TDEE lines">
+    <svg className="analysis-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Daily logged calories with daily target and maintenance lines">
       {[0, 1, 2, 3].map((stepIndex) => {
         const value = max * stepIndex / 3;
         return <g key={stepIndex}><line x1={pad.left} x2={width - pad.right} y1={y(value)} y2={y(value)} className="chart-gridline" /><text x={pad.left - 7} y={y(value) + 4} textAnchor="end" className="chart-axis-label">{Math.round(value)}</text></g>;
@@ -1089,6 +1007,8 @@ function CaloriesChart({ data, target, tdee }) {
 
 function ProfileDetailsForm({ profile, busy, onSave }) {
   const [values, setValues] = useState({});
+  const [targetSummary, setTargetSummary] = useState(profile);
+  const [savedMessage, setSavedMessage] = useState('');
   useEffect(() => {
     setValues({
       sex: profile?.sex ?? '',
@@ -1099,13 +1019,14 @@ function ProfileDetailsForm({ profile, busy, onSave }) {
       target_rate_kg_per_week: profile?.target_rate_kg_per_week ?? '',
       manual_calorie_target: profile?.manual_calorie_target ?? '',
     });
+    setTargetSummary(profile);
   }, [profile]);
   const update = (field) => (event) => setValues((current) => ({ ...current, [field]: event.target.value }));
 
   return (
     <form className="stack-form profile-details-form" onSubmit={async (event) => {
       event.preventDefault();
-      await onSave({
+      const result = await onSave({
         sex: values.sex,
         age: Number(values.age),
         height_cm: Number(values.height_cm),
@@ -1114,6 +1035,10 @@ function ProfileDetailsForm({ profile, busy, onSave }) {
         target_rate_kg_per_week: Number(values.target_rate_kg_per_week),
         manual_calorie_target: values.manual_calorie_target ? Number(values.manual_calorie_target) : null,
       });
+      if (result) {
+        setTargetSummary(result);
+        setSavedMessage('Profile saved \u2014 targets updated');
+      }
     }}>
       <div className="form-grid form-grid-two">
         <label>Sex<select value={values.sex} onChange={update('sex')} required><option value="">Select</option><option value="female">Female</option><option value="male">Male</option></select></label>
@@ -1124,8 +1049,13 @@ function ProfileDetailsForm({ profile, busy, onSave }) {
         <NumberField label="Target rate" name="target_rate_kg_per_week" min="0" max="5" step="0.05" value={values.target_rate_kg_per_week} onChange={(value) => setValues((current) => ({ ...current, target_rate_kg_per_week: value }))} suffix="kg/week" />
       </div>
       <NumberField label="Manual calorie target override (optional)" name="manual_calorie_target" min="1" value={values.manual_calorie_target} onChange={(value) => setValues((current) => ({ ...current, manual_calorie_target: value }))} suffix="kcal/day" required={false} />
-      <p className="form-hint">Formula TDEE uses Mifflin-St Jeor and your latest logged weight. The manual target only changes the comparison target.</p>
+      <p className="form-hint">Formula maintenance uses Mifflin-St Jeor and your latest logged weight. The manual target overrides the goal-based calculation.</p>
       <button className="button button-primary" disabled={busy}>{busy ? 'Saving...' : 'Save profile details'}</button>
+      <div className="target-feedback-card" aria-live="polite">
+        <div><span className="eyebrow">MAINTENANCE</span><strong>{targetSummary?.maintenance_kcal == null ? '—' : `${Math.round(targetSummary.maintenance_kcal).toLocaleString()} kcal/day`}</strong><span className={`tdee-badge ${targetSummary?.maintenance_source === 'adaptive' ? 'tdee-adaptive' : ''}`}>{targetSummary?.maintenance_source === 'adaptive' ? 'Adaptive' : 'Formula estimate'}</span></div>
+        <div><span className="eyebrow">DAILY TARGET</span><strong>{targetSummary?.daily_target_kcal == null ? '—' : `${Math.round(targetSummary.daily_target_kcal).toLocaleString()} kcal/day`}</strong></div>
+        {savedMessage && <p>{savedMessage}</p>}
+      </div>
     </form>
   );
 }
@@ -1136,7 +1066,6 @@ function App() {
   const [activeTab, setActiveTab] = useState('today');
   const [selectedDate, setSelectedDate] = useState(() => localDateString());
   const [today, setToday] = useState(null);
-  const [weighIns, setWeighIns] = useState([]);
   const [savedMeals, setSavedMeals] = useState([]);
   const [profile, setProfile] = useState(null);
   const [analysisData, setAnalysisData] = useState(null);
@@ -1154,7 +1083,6 @@ function App() {
     window.localStorage.removeItem(PASSCODE_KEY);
     setPasscode('');
     setToday(null);
-    setWeighIns([]);
     setSavedMeals([]);
     setProfile(null);
     setAnalysisData(null);
@@ -1165,47 +1093,46 @@ function App() {
     setLoading(false);
   }, []);
 
-  const loadData = useCallback(async (code, day = selectedDate) => {
-    const [todayData, weighInData, profileData, savedMealData] = await Promise.all([
-      apiRequest(`/api/today?date=${encodeURIComponent(day)}`, { passcode: code }),
-      apiRequest('/api/weigh-ins', { passcode: code }),
-      apiRequest('/api/profile', { passcode: code }),
-      apiRequest('/api/saved-meals', { passcode: code }),
+  const loadData = useCallback(async (code, day = selectedDate, signal) => {
+    const [todayData, profileData, savedMealData] = await Promise.all([
+      apiRequest(`/api/today?date=${encodeURIComponent(day)}`, { passcode: code, signal }),
+      apiRequest('/api/profile', { passcode: code, signal }),
+      apiRequest('/api/saved-meals', { passcode: code, signal }),
     ]);
     setToday(todayData);
-    setWeighIns(weighInData);
     setProfile(profileData);
     setSavedMeals(savedMealData);
   }, [selectedDate]);
 
-  const loadAnalysisData = useCallback(async (range = analysisRange) => {
+  const loadAnalysisData = useCallback(async (range = analysisRange, signal) => {
     if (!passcode) return false;
     setAnalysisLoading(true);
     try {
       const [analysisResult, weightResult] = await Promise.all([
-        apiRequest(`/api/analysis?range=${encodeURIComponent(range)}`, { passcode }),
-        apiRequest(`/api/weights?range=${encodeURIComponent(range)}`, { passcode }),
+        apiRequest(`/api/analysis?range=${encodeURIComponent(range)}`, { passcode, signal }),
+        apiRequest(`/api/weights?range=${encodeURIComponent(range)}`, { passcode, signal }),
       ]);
       setAnalysisData(analysisResult);
       setAnalysisWeights(weightResult);
       return true;
     } catch (requestError) {
+      if (signal?.aborted || requestError?.name === 'AbortError') return false;
       if (requestError instanceof UnauthorizedError) signOut(requestError.message);
       else setError(requestError.message);
       return false;
     } finally {
-      setAnalysisLoading(false);
+      if (!signal?.aborted) setAnalysisLoading(false);
     }
   }, [analysisRange, passcode, signOut]);
 
   useEffect(() => {
     if (!passcode) return undefined;
-    let active = true;
+    const controller = new AbortController();
     setLoading(true);
     setError('');
-    loadData(passcode, selectedDate)
+    loadData(passcode, selectedDate, controller.signal)
       .catch((requestError) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         if (requestError instanceof UnauthorizedError) {
           signOut(requestError.message);
         } else {
@@ -1213,13 +1140,19 @@ function App() {
         }
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
-    return () => { active = false; };
+    return () => controller.abort();
   }, [passcode, selectedDate, loadData, signOut]);
 
   useEffect(() => {
-    if (passcode && activeTab === 'analysis') loadAnalysisData(analysisRange);
+    if (!passcode || activeTab !== 'analysis') return undefined;
+    const controller = new AbortController();
+    loadAnalysisData(analysisRange, controller.signal);
+    return () => {
+      controller.abort();
+      setAnalysisLoading(false);
+    };
   }, [passcode, activeTab, analysisRange, loadAnalysisData]);
 
   async function handleUnlock(candidate) {
@@ -1318,7 +1251,6 @@ function App() {
             selectedDate={selectedDate}
             currentDate={currentDate}
             onSelectedDateChange={setSelectedDate}
-            weighIns={weighIns}
             savedMeals={savedMeals}
             busy={busy}
             onLogSavedMeal={(id, servings) => perform(
@@ -1353,10 +1285,6 @@ function App() {
               () => apiRequest(`/api/meals/${mealId}`, { passcode, method: 'DELETE' }),
               'Meal deleted.',
             )}
-            onWeighInSave={(payload) => perform(
-              () => apiRequest('/api/weigh-ins', { passcode, method: 'POST', body: payload }),
-              'Weigh-in saved.',
-            )}
             onAnalyzePhoto={analyzePhoto}
             onLogAnalyzedMeal={(payload) => perform(
               () => apiRequest(`/api/meals?date=${encodeURIComponent(selectedDate)}`, { passcode, method: 'POST', body: payload }),
@@ -1382,6 +1310,10 @@ function App() {
               () => apiRequest('/api/weights', { passcode, method: 'POST', body: payload }),
               'Weight logged.',
             )}
+            onWeightDelete={(day) => perform(
+              () => apiRequest(`/api/weights/${encodeURIComponent(day)}`, { passcode, method: 'DELETE' }),
+              'Weight entry deleted.',
+            )}
             onProfileSave={(payload) => perform(
               () => apiRequest('/api/profile', { passcode, method: 'PUT', body: payload }),
               'Profile details saved.',
@@ -1389,29 +1321,19 @@ function App() {
             onReload={() => loadAnalysisData(analysisRange)}
           />
         )}
-        {activeTab === 'weigh-ins' && (
-          <WeighInsView
-            weighIns={weighIns}
-            busy={busy}
-            onSave={(payload, id) => perform(
-              () => apiRequest(id ? `/api/weigh-ins/${id}` : '/api/weigh-ins', {
-                passcode,
-                method: id ? 'PUT' : 'POST',
-                body: payload,
-              }),
-              id ? 'Weigh-in updated.' : 'Weigh-in saved.',
-            )}
-          />
-        )}
         {activeTab === 'profile' && (
           <ProfileView
             profile={profile}
             busy={busy}
             onSignOut={() => signOut()}
-            onSave={(payload) => perform(
-              () => apiRequest('/api/profile', { passcode, method: 'PUT', body: payload }),
-              'Profile saved.',
-            )}
+            onSave={async (payload) => {
+              const result = await perform(
+                () => apiRequest('/api/profile', { passcode, method: 'PUT', body: payload }),
+                'Profile saved.',
+              );
+              if (result) await loadAnalysisData(analysisRange);
+              return result;
+            }}
           />
         )}
       </main>

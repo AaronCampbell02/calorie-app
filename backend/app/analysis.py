@@ -34,6 +34,29 @@ def formula_tdee(
     return round(bmr * ACTIVITY_MULTIPLIERS[activity_level])
 
 
+def calculate_daily_target(
+    maintenance_kcal: float | None,
+    manual_calorie_target: int | None,
+    goal: str | None,
+    target_rate_kg_per_week: float | None,
+) -> int | None:
+    """Apply a profile goal adjustment, unless a manual target is set."""
+    if manual_calorie_target is not None:
+        return manual_calorie_target
+    if (
+        maintenance_kcal is None
+        or goal not in {"lose", "maintain", "gain"}
+        or target_rate_kg_per_week is None
+    ):
+        return None
+    adjustment = float(target_rate_kg_per_week) * 7700 / 7
+    if goal == "lose":
+        adjustment = -adjustment
+    elif goal == "maintain":
+        adjustment = 0
+    return round(maintenance_kcal + adjustment)
+
+
 def adaptive_tdee_estimate(
     avg_calories: float | None,
     logged_days_count: int,

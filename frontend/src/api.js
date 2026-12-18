@@ -5,9 +5,9 @@ export class UnauthorizedError extends Error {
   }
 }
 
-export async function apiRequest(path, { passcode, method = 'GET', body } = {}) {
+export async function apiRequest(path, { passcode, method = 'GET', body, signal } = {}) {
   const headers = { 'X-App-Passcode': passcode };
-  const options = { method, headers };
+  const options = { method, headers, signal };
   if (body !== undefined) {
     if (body instanceof FormData) {
       options.body = body;
@@ -20,7 +20,8 @@ export async function apiRequest(path, { passcode, method = 'GET', body } = {}) 
   let response;
   try {
     response = await fetch(path, options);
-  } catch {
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error;
     throw new Error('Could not reach the API. Check that the backend is running.');
   }
 
