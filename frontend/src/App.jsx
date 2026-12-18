@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest, UnauthorizedError } from './api.js';
 
 const PASSCODE_KEY = 'daywell-passcode';
@@ -24,6 +24,26 @@ const toInputDateTime = (value) => {
 };
 
 const fromInputDateTime = (value) => new Date(value).toISOString();
+
+function localDateString(value = new Date()) {
+  const year = value.getFullYear();
+  const month = String(value.getMonth() + 1).padStart(2, '0');
+  const day = String(value.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function shiftDate(value, amount) {
+  const [year, month, day] = value.split('-').map(Number);
+  const shifted = new Date(year, month - 1, day + amount);
+  return localDateString(shifted);
+}
+
+function dayLabel(value, today) {
+  if (value === today) return 'Today';
+  if (value === shiftDate(today, -1)) return 'Yesterday';
+  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
+    .format(new Date(`${value}T12:00:00`));
+}
 
 async function compressPhoto(file) {
   const sourceUrl = URL.createObjectURL(file);
@@ -232,6 +252,9 @@ function WeighInForm({ initial, busy, onSave, onCancel, compact = false }) {
 
 function TodayView({
   today,
+  selectedDate,
+  currentDate,
+  onSelectedDateChange,
   weighIns,
   savedMeals,
   busy,
@@ -245,6 +268,7 @@ function TodayView({
   onSavedMealDelete,
   onLogSavedMeal,
 }) {
+  const dateInputRef = useRef(null);
   const [aiFlowMode, setAiFlowMode] = useState('photo');
   const [editingSavedMeal, setEditingSavedMeal] = useState(null);
   const [showWeightForm, setShowWeightForm] = useState(false);
@@ -255,6 +279,19 @@ function TodayView({
 
   return (
     <>
+      <div className="day-navigation" aria-label="Choose meal day">
+        <button className="day-nav-arrow" aria-label="Previous day" onClick={() => onSelectedDateChange(shiftDate(selectedDate, -1))}>‹</button>
+        <button className="day-nav-label" onClick={() => {
+          if (dateInputRef.current?.showPicker) dateInputRef.current.showPicker();
+          else dateInputRef.current?.focus();
+        }}>{dayLabel(selectedDate, currentDate)}</button>
+        <button className="day-nav-arrow" aria-label="Next day" disabled={selectedDate >= currentDate} onClick={() => onSelectedDateChange(shiftDate(selectedDate, 1))}>›</button>
+        <input ref={dateInputRef} className="day-date-input" type="date" aria-label="Choose date" value={selectedDate} max={currentDate} onChange={(event) => event.target.value && onSelectedDateChange(event.target.value)} />
+      </div>
+      {selectedDate < currentDate && <div className="previous-day-hint">
+        <span>Logging to {dayLabel(selectedDate, currentDate)}</span>
+        <button className="text-button" onClick={() => onSelectedDateChange(currentDate)}>Jump back to Today</button>
+      </div>}
       <section className="day-intro">
         <div>
           <p className="eyebrow">A FRESH START, EVERY DAY</p>
@@ -267,7 +304,7 @@ function TodayView({
         <article className="card calorie-card">
           <div className="card-topline">
             <span className="eyebrow">CALORIES LEFT</span>
-            <span className="tiny-mark">TODAY</span>
+            <span className="tiny-mark">{dayLabel(selectedDate, currentDate).toUpperCase()}</span>
           </div>
           <div className="calorie-number">
             {remaining == null ? '—' : Math.max(remaining, 0).toLocaleString()}
@@ -487,7 +524,7 @@ function PhotoMealFlow({ mode, onModeChange, busy, onAnalyze, onLog, onSaveTempl
   }
 
   async function submitAnalysis(refine = false) {
-    if (mode === 'text' ? !caption.trim() : !photo && !caption.trim()) return;
+    if (!refine && (mode === 'text' ? !caption.trim() : !photo && !caption.trim())) return;
     const form = new FormData();
     if (photo && (refine ? analysisMode === 'photo' : mode === 'photo')) form.append('image', photo, 'meal.jpg');
     if (caption.trim()) form.append('caption', caption.trim());
@@ -662,23 +699,21 @@ function PhotoMealFlow({ mode, onModeChange, busy, onAnalyze, onLog, onSaveTempl
             {analysis.assumptions.length > 0 && (
               <div className="assumptions"><p className="eyebrow">ASSUMPTIONS</p><ul>{analysis.assumptions.map((assumption, index) => <li key={index}>{assumption}</li>)}</ul></div>
             )}
-            {analysis.clarifying_questions.length > 0 && (
-              <div className="refinement-panel">
-                <p className="eyebrow">A COUPLE OF DETAILS COULD HELP</p>
-                {analysis.clarifying_questions.map((question) => (
-                  <fieldset className="question-block" key={question.id}>
-                    <legend>{question.question}</legend>
-                    <div className="portion-chips">{question.options.map((option) => (
-                      <button type="button" className={`chip${answers[question.id] === option ? ' chip-selected' : ''}`} key={option} onClick={() => setAnswers((current) => ({ ...current, [question.id]: option }))}>{option}</button>
-                    ))}</div>
-                  </fieldset>
-                ))}
-                <label className="caption-field">Another detail <span>Optional</span>
-                  <textarea value={freeText} maxLength={500} onChange={(event) => setFreeText(event.target.value)} placeholder="Add a short clarification" />
-                </label>
-                <button className="button button-outline" disabled={busy} onClick={() => submitAnalysis(true)}>{busy ? 'Refining…' : 'Refine'}</button>
-              </div>
-            )}
+            <div className="refinement-panel">
+              <p className="eyebrow">Refine estimate</p>
+              {analysis.clarifying_questions.map((question) => (
+                <fieldset className="question-block" key={question.id}>
+                  <legend>{question.question}</legend>
+                  <div className="portion-chips">{question.options.map((option) => (
+                    <button type="button" className={`chip${answers[question.id] === option ? ' chip-selected' : ''}`} key={option} onClick={() => setAnswers((current) => ({ ...current, [question.id]: option }))}>{option}</button>
+                  ))}</div>
+                </fieldset>
+              ))}
+              <label className="caption-field">Corrections or details
+                <textarea value={freeText} maxLength={500} onChange={(event) => setFreeText(event.target.value)} placeholder="Adjust anything? e.g. 'only 2 tbsp hummus' or 'wholemeal bread'" />
+              </label>
+              <button className="button button-outline" disabled={busy || (!freeText.trim() && !Object.values(answers).some(Boolean))} onClick={() => submitAnalysis(true)}>{busy ? 'Refining...' : 'Refine'}</button>
+            </div>
             <div className="form-actions review-actions">
               <button className="button button-primary" disabled={busy || savingBoth} onClick={logMeal}>{busy ? 'Saving...' : 'Log meal'}</button>
               <button className="button button-outline" disabled={busy || savingBoth} onClick={logAndSave}>{savingBoth ? 'Logging and saving...' : 'Log & Save'}</button>
@@ -854,6 +889,7 @@ function App() {
   const [passcode, setPasscode] = useState(() => window.localStorage.getItem(PASSCODE_KEY) ?? '');
   const [authMessage, setAuthMessage] = useState('');
   const [activeTab, setActiveTab] = useState('today');
+  const [selectedDate, setSelectedDate] = useState(() => localDateString());
   const [today, setToday] = useState(null);
   const [weighIns, setWeighIns] = useState([]);
   const [savedMeals, setSavedMeals] = useState([]);
@@ -863,6 +899,7 @@ function App() {
   const [unlocking, setUnlocking] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const currentDate = localDateString();
 
   const signOut = useCallback((message = 'Enter your app passcode to continue.') => {
     window.localStorage.removeItem(PASSCODE_KEY);
@@ -877,9 +914,9 @@ function App() {
     setLoading(false);
   }, []);
 
-  const loadData = useCallback(async (code) => {
+  const loadData = useCallback(async (code, day = selectedDate) => {
     const [todayData, weighInData, profileData, savedMealData] = await Promise.all([
-      apiRequest('/api/today', { passcode: code }),
+      apiRequest(`/api/today?date=${encodeURIComponent(day)}`, { passcode: code }),
       apiRequest('/api/weigh-ins', { passcode: code }),
       apiRequest('/api/profile', { passcode: code }),
       apiRequest('/api/saved-meals', { passcode: code }),
@@ -888,14 +925,14 @@ function App() {
     setWeighIns(weighInData);
     setProfile(profileData);
     setSavedMeals(savedMealData);
-  }, []);
+  }, [selectedDate]);
 
   useEffect(() => {
     if (!passcode) return undefined;
     let active = true;
     setLoading(true);
     setError('');
-    loadData(passcode)
+    loadData(passcode, selectedDate)
       .catch((requestError) => {
         if (!active) return;
         if (requestError instanceof UnauthorizedError) {
@@ -908,13 +945,13 @@ function App() {
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [passcode, loadData, signOut]);
+  }, [passcode, selectedDate, loadData, signOut]);
 
   async function handleUnlock(candidate) {
     setUnlocking(true);
     setAuthMessage('');
     try {
-      await apiRequest('/api/today', { passcode: candidate });
+      await apiRequest(`/api/today?date=${encodeURIComponent(selectedDate)}`, { passcode: candidate });
       window.localStorage.setItem(PASSCODE_KEY, candidate);
       setPasscode(candidate);
       setLoading(true);
@@ -927,7 +964,7 @@ function App() {
   }
 
   async function refresh() {
-    await loadData(passcode);
+    await loadData(passcode, selectedDate);
   }
 
   async function retryLoad() {
@@ -1003,11 +1040,14 @@ function App() {
         {activeTab === 'today' && (
           <TodayView
             today={today}
+            selectedDate={selectedDate}
+            currentDate={currentDate}
+            onSelectedDateChange={setSelectedDate}
             weighIns={weighIns}
             savedMeals={savedMeals}
             busy={busy}
             onLogSavedMeal={(id, servings) => perform(
-              () => apiRequest(`/api/saved-meals/${id}/log`, {
+              () => apiRequest(`/api/saved-meals/${id}/log?date=${encodeURIComponent(selectedDate)}`, {
                 passcode,
                 method: 'POST',
                 body: { servings },
@@ -1044,7 +1084,7 @@ function App() {
             )}
             onAnalyzePhoto={analyzePhoto}
             onLogAnalyzedMeal={(payload) => perform(
-              () => apiRequest('/api/meals', { passcode, method: 'POST', body: payload }),
+              () => apiRequest(`/api/meals?date=${encodeURIComponent(selectedDate)}`, { passcode, method: 'POST', body: payload }),
               'Meal logged.',
             )}
             onSaveAnalyzedTemplate={(payload) => perform(

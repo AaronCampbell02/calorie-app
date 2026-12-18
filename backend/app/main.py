@@ -25,7 +25,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .auth import require_passcode
 from .database import get_connection
-from .dates import local_day_window
+from .dates import local_datetime_on_day, local_day_window
 from .models import (
     MealInput,
     MealAnalysisResult,
@@ -65,8 +65,8 @@ def health() -> dict[str, str]:
 
 
 @protected.get("/api/today")
-def get_today() -> dict[str, Any]:
-    today, start, end = local_day_window()
+def get_today(day: date | None = Query(default=None, alias="date")) -> dict[str, Any]:
+    today, start, end = local_day_window(day)
     with get_connection() as connection:
         meals = connection.execute(
             f"""SELECT {MEAL_COLUMNS} FROM meals
@@ -173,13 +173,8 @@ async def analyze_meal_photo(
 
 @protected.get("/api/meals")
 def list_meals(day: date | None = Query(default=None, alias="date")) -> list[dict[str, Any]]:
+    _, start, end = local_day_window(day)
     with get_connection() as connection:
-        if day is None:
-            return connection.execute(
-                f"SELECT {MEAL_COLUMNS} FROM meals ORDER BY eaten_at DESC, id DESC"
-            ).fetchall()
-
-        _, start, end = local_day_window(day)
         return connection.execute(
             f"""SELECT {MEAL_COLUMNS} FROM meals
                 WHERE eaten_at >= %s AND eaten_at < %s
@@ -189,7 +184,11 @@ def list_meals(day: date | None = Query(default=None, alias="date")) -> list[dic
 
 
 @protected.post("/api/meals", status_code=status.HTTP_201_CREATED)
-def create_meal(meal: MealInput) -> dict[str, Any]:
+def create_meal(
+    meal: MealInput,
+    day: date | None = Query(default=None, alias="date"),
+) -> dict[str, Any]:
+    eaten_at = local_datetime_on_day(day, meal.eaten_at) if day else meal.eaten_at
     with get_connection() as connection:
         return connection.execute(
             f"""INSERT INTO meals
@@ -208,7 +207,7 @@ def create_meal(meal: MealInput) -> dict[str, Any]:
                 _jsonb(meal.items_json),
                 meal.health_score,
                 meal.health_note,
-                meal.eaten_at,
+                eaten_at,
             ),
         ).fetchone()
 
@@ -326,8 +325,10 @@ def delete_saved_meal(saved_meal_id: int) -> Response:
 def log_saved_meal(
     saved_meal_id: int,
     request: SavedMealLogInput = Body(default=SavedMealLogInput()),
+    day: date | None = Query(default=None, alias="date"),
 ) -> dict[str, Any]:
     servings = float(request.servings)
+    eaten_at = local_datetime_on_day(day) if day else None
     with get_connection() as connection:
         template = connection.execute(
             f"SELECT {SAVED_MEAL_COLUMNS} FROM saved_meals WHERE id = %s",
@@ -352,7 +353,8 @@ def log_saved_meal(
             f"""INSERT INTO meals
                     (name, calories, protein_g, carbohydrates_g, fat_g, fibre_g,
                         items_json, health_score, health_note, eaten_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    COALESCE(%s, CURRENT_TIMESTAMP))
                 RETURNING {MEAL_COLUMNS}""",
             (
                 template["name"],
@@ -364,6 +366,7 @@ def log_saved_meal(
                 _jsonb(scaled_items),
                 template["health_score"],
                 template["health_note"],
+                eaten_at,
             ),
         ).fetchone()
     if logged is None:
