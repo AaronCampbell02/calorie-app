@@ -18,8 +18,8 @@ python backend/init_db.py
 
 Set the pooled runtime URL and passcode, then start the API from the project
 root. `APP_TIMEZONE` defaults to `UTC`; set it to an IANA timezone such as
-`Europe/London` to define which local day `/api/today` and the meal date filter
-use. Set `GEMINI_API_KEY` to enable photo analysis; `GEMINI_MODEL` defaults to
+`Europe/London` to define local meal dates, weight-log dates, and analysis ranges.
+Set `GEMINI_API_KEY` to enable photo analysis; `GEMINI_MODEL` defaults to
 `gemini-3.8-flash`.
 
 ```powershell
@@ -42,8 +42,17 @@ to `1`.
 `POST /api/meals/analyze` accepts an optional multipart image, caption or text
 description, and optional refinement fields. Uploaded bytes are processed in memory and never written to
 the database or filesystem. Rerun `python backend/init_db.py` with
-`DATABASE_URL_UNPOOLED` after updating an existing database to add fibre,
-item-breakdown, and health-score columns.
+`DATABASE_URL_UNPOOLED` after updating an existing database. It creates the
+analysis profile and unique-per-day `weight_logs` table, adds any missing meal
+columns, and copies the latest legacy weigh-in for each local date into
+`weight_logs` without overwriting existing weight logs.
+
+`GET /api/analysis?range=30d` returns logged-day meal averages, formula and
+adaptive TDEE estimates, and calorie/weight trend series. Supported ranges are
+`7d`, `30d`, `90d`, and `1y`. `GET /api/weights?range=30d` lists weight logs;
+`POST /api/weights` accepts `{"date":"YYYY-MM-DD","weight_kg":70.5}` and
+upserts that date. `GET/PUT /api/profile` includes the Mifflin-St Jeor profile
+fields alongside the existing calorie-goal fields.
 
 ## Smoke-test the endpoints locally
 

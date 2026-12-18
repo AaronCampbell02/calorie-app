@@ -15,6 +15,19 @@ def main() -> None:
     try:
         with psycopg.connect(database_url, connect_timeout=10) as connection:
             connection.execute(schema, prepare=False)
+            connection.execute(
+                """INSERT INTO weight_logs (date, weight_kg)
+                    SELECT local_date, weight_kg
+                    FROM (
+                        SELECT DISTINCT ON (local_date)
+                            (measured_at AT TIME ZONE %s)::date AS local_date,
+                            weight_kg
+                        FROM weigh_ins
+                        ORDER BY local_date, measured_at DESC
+                    ) AS legacy_weights
+                    ON CONFLICT (date) DO NOTHING""",
+                (os.getenv("APP_TIMEZONE", "UTC"),),
+            )
     except psycopg.Error as exc:
         raise SystemExit(f"Schema initialization failed: {exc}") from exc
 

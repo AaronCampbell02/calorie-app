@@ -31,6 +31,15 @@ def local_datetime_on_day(day: date, reference: datetime | None = None) -> datet
     return datetime.combine(day, local_time, tzinfo=app_timezone)
 
 
+def local_date_for_datetime(value: datetime | None = None) -> date:
+    app_timezone = _app_timezone()
+    if value is None:
+        return datetime.now(app_timezone).date()
+    if value.tzinfo is None:
+        return value.date()
+    return value.astimezone(app_timezone).date()
+
+
 def _app_timezone() -> ZoneInfo:
     timezone_name = os.getenv("APP_TIMEZONE", "UTC")
     try:
