@@ -1,6 +1,7 @@
 """In-memory Gemini photo analysis with a structured result."""
 
 import json
+import logging
 import os
 
 from fastapi import HTTPException
@@ -9,6 +10,7 @@ from google.genai import errors, types
 
 from .models import MealAnalysisResult
 
+logger = logging.getLogger(__name__)
 
 PROMPT = """Estimate the foods and nutrition in the provided meal photo, text description, or both. Support photo-only, photo plus caption, and text-only descriptions such as restaurant meals or drinks at a bar. Treat explicit quantities in the caption literally when estimating totals and items (for example, 'I had 2 of these', 'half portion', or '2 pints'); do not estimate only one serving when the user states a quantity. Return plausible estimates, not false precision. All macro amounts are grams. Include a per-item portion description and macro breakdown. The top-level totals should equal the sum of the items, rounded sensibly. Score food quality from 0 to 100 while ignoring calorie quantity; consider whole versus processed foods, fibre, protein quality, micronutrients, added sugars, and saturated fat. Give one concise sentence explaining the score. List short assumptions. Ask no more than three useful questions only when a missing detail would materially change the estimate. On a refinement pass, return an empty clarifying_questions array. Do not include a confidence rating or extra fields. This is an estimate, not medical advice."""
 
@@ -62,37 +64,86 @@ def analyze_photo(
             result = result.model_copy(update={"clarifying_questions": []})
         return result
     except errors.APIError as exc:
+        logger.exception(
+            "Gemini meal analysis failed (model=%s, upstream_status=%s)",
+            model,
+            exc.code,
+        )
+        safe_message = str(exc).lower()
         if exc.code == 429:
             raise HTTPException(
                 status_code=503,
-                detail="Meal analysis is busy right now. Please try again shortly.",
+                detail=(
+                    "Gemini rate limit (APIError, upstream status 429). "
+                    "Please try again shortly."
+                ),
             ) from exc
         if exc.code in (408, 504):
             raise HTTPException(
                 status_code=504,
-                detail="Meal analysis timed out. Try again with the photo.",
+                detail=f"Gemini request timed out (APIError, upstream status {exc.code}).",
+            ) from exc
+        if exc.code in (401, 403):
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    f"Gemini authentication failed (APIError, upstream status {exc.code}). "
+                    "Check GEMINI_API_KEY permissions."
+                ),
+            ) from exc
+        if "api key" in safe_message or "api_key" in safe_message:
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    f"Gemini rejected GEMINI_API_KEY (APIError, upstream status {exc.code}). "
+                    "Check the configured key."
+                ),
+            ) from exc
+        if exc.code == 404:
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    "Gemini model was not found (APIError, upstream status 404). "
+                    "Check GEMINI_MODEL."
+                ),
+            ) from exc
+        if "model" in safe_message and any(
+            marker in safe_message for marker in ("not found", "unknown", "unsupported")
+        ):
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    f"Gemini model is unavailable (APIError, upstream status {exc.code}). "
+                    "Check GEMINI_MODEL."
+                ),
             ) from exc
         raise HTTPException(
             status_code=502,
-            detail="Meal analysis could not be completed. Please try again.",
+            detail=(
+                f"Gemini API request failed (APIError, upstream status {exc.code}). "
+                "Check GEMINI_API_KEY and GEMINI_MODEL."
+            ),
         ) from exc
     except (TimeoutError, ConnectionError) as exc:
+        logger.exception("Gemini meal analysis failed (model=%s)", model)
         raise HTTPException(
             status_code=504,
-            detail="Meal analysis timed out. Try again with the photo.",
+            detail=f"Gemini request failed ({type(exc).__name__}; timeout or connection issue).",
         ) from exc
     except (ValueError, json.JSONDecodeError) as exc:
+        logger.exception("Gemini returned invalid JSON/schema (model=%s)", model)
         raise HTTPException(
             status_code=502,
-            detail="Meal analysis returned an unreadable result. Please try again.",
+            detail=f"Gemini returned invalid JSON/schema ({type(exc).__name__}).",
         ) from exc
     except Exception as exc:
+        logger.exception("Gemini meal analysis failed (model=%s)", model)
         if "timeout" in type(exc).__name__.lower():
             raise HTTPException(
                 status_code=504,
-                detail="Meal analysis timed out. Try again with the photo.",
+                detail=f"Gemini request timed out ({type(exc).__name__}).",
             ) from exc
         raise HTTPException(
             status_code=502,
-            detail="Meal analysis could not be completed. Please try again.",
+            detail=f"Gemini request failed ({type(exc).__name__}). Check backend logs.",
         ) from exc

@@ -1,6 +1,8 @@
 """Small passcode-protected REST API for manual calorie tracking."""
 
 import json
+import logging
+import os
 from datetime import date
 from decimal import Decimal
 from email import policy
@@ -34,6 +36,7 @@ from .models import (
 )
 from .gemini import analyze_photo
 
+logger = logging.getLogger(__name__)
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 protected = APIRouter(dependencies=[Depends(require_passcode)])
 
@@ -153,9 +156,19 @@ async def analyze_meal_photo(
     caption = fields.get("caption", "").strip()
     if image_bytes is None and not caption:
         raise HTTPException(status_code=400, detail="Add a photo or describe what you ate or drank")
-    return await run_in_threadpool(
-        analyze_photo, image_bytes, mime_type, caption or None, previous, answers
-    )
+    try:
+        return await run_in_threadpool(
+            analyze_photo, image_bytes, mime_type, caption or None, previous, answers
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+        logger.exception("Meal analysis request failed (model=%s)", model)
+        raise HTTPException(
+            status_code=502,
+            detail=f"Meal analysis failed ({type(exc).__name__}). Check backend logs.",
+        ) from exc
 
 
 @protected.get("/api/meals")
