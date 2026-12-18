@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { apiRequest, UnauthorizedError } from './api.js';
 
 const PASSCODE_KEY = 'daywell-passcode';
@@ -67,21 +67,6 @@ function formatDateTime(value) {
     hour: 'numeric',
     minute: '2-digit',
   }).format(new Date(value));
-}
-
-function getMealPayload(form) {
-  return {
-    name: form.name.trim(),
-    calories: Number(form.calories),
-    protein_g: Number(form.protein_g || 0),
-    carbohydrates_g: Number(form.carbohydrates_g || 0),
-    fat_g: Number(form.fat_g || 0),
-    fibre_g: Number(form.fibre_g || 0),
-    items_json: form.items_json ?? null,
-    health_score: form.health_score ?? null,
-    health_note: form.health_note ?? null,
-    eaten_at: fromInputDateTime(form.eaten_at),
-  };
 }
 
 function getSavedMealPayload(form) {
@@ -160,72 +145,6 @@ function NumberField({ label, name, value, onChange, min = '0', step = '1', suff
         {suffix && <span>{suffix}</span>}
       </span>
     </label>
-  );
-}
-
-function MealForm({ initial, busy, onSave, onCancel, onSaveTemplate }) {
-  const [values, setValues] = useState(() => ({
-    name: initial?.name ?? '',
-    calories: initial?.calories ?? '',
-    protein_g: initial?.protein_g ?? 0,
-    carbohydrates_g: initial?.carbohydrates_g ?? 0,
-    fat_g: initial?.fat_g ?? 0,
-    fibre_g: initial?.fibre_g ?? 0,
-    items_json: initial?.items_json ?? null,
-    health_score: initial?.health_score ?? null,
-    health_note: initial?.health_note ?? null,
-    eaten_at: toInputDateTime(initial?.eaten_at),
-  }));
-  const update = (name) => (value) => setValues((current) => ({ ...current, [name]: value }));
-
-  return (
-    <form
-      className="stack-form editor-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        onSave(getMealPayload(values));
-      }}
-    >
-      <label>
-        Meal name
-        <input
-          autoFocus
-          maxLength="200"
-          value={values.name}
-          onChange={(event) => update('name')(event.target.value)}
-          placeholder="e.g. yoghurt and berries"
-          required
-        />
-      </label>
-      <div className="form-grid form-grid-two">
-        <NumberField label="Calories" name="calories" value={values.calories} onChange={update('calories')} suffix="kcal" />
-        <label>
-          Time
-          <input type="datetime-local" value={values.eaten_at} onChange={(event) => update('eaten_at')(event.target.value)} required />
-        </label>
-      </div>
-      <p className="field-caption">Macros · grams</p>
-      <div className="form-grid form-grid-four">
-        <NumberField label="Protein" name="protein_g" value={values.protein_g} onChange={update('protein_g')} step="0.1" suffix="g" />
-        <NumberField label="Carbs" name="carbohydrates_g" value={values.carbohydrates_g} onChange={update('carbohydrates_g')} step="0.1" suffix="g" />
-        <NumberField label="Fat" name="fat_g" value={values.fat_g} onChange={update('fat_g')} step="0.1" suffix="g" />
-        <NumberField label="Fibre" name="fibre_g" value={values.fibre_g} onChange={update('fibre_g')} step="0.1" suffix="g" />
-      </div>
-      <div className="form-actions">
-        <button className="button button-primary" disabled={busy}>{busy ? 'Saving…' : initial ? 'Save changes' : 'Add meal'}</button>
-        <button
-          className="button button-outline"
-          type="button"
-          disabled={busy}
-          onClick={(event) => {
-            if (event.currentTarget.form.reportValidity()) onSaveTemplate(getSavedMealPayload(values));
-          }}
-        >
-          Save as template
-        </button>
-        <button className="button button-quiet" type="button" onClick={onCancel}>Cancel</button>
-      </div>
-    </form>
   );
 }
 
@@ -316,7 +235,6 @@ function TodayView({
   weighIns,
   savedMeals,
   busy,
-  onMealSave,
   onMealDelete,
   onWeighInSave,
   onAnalyzePhoto,
@@ -327,10 +245,8 @@ function TodayView({
   onSavedMealDelete,
   onLogSavedMeal,
 }) {
-  const photoFlowRef = useRef(null);
-  const [aiFlowMode, setAiFlowMode] = useState(null);
+  const [aiFlowMode, setAiFlowMode] = useState('photo');
   const [editingSavedMeal, setEditingSavedMeal] = useState(null);
-  const [addingSavedMeal, setAddingSavedMeal] = useState(false);
   const [showWeightForm, setShowWeightForm] = useState(false);
   const goal = today?.current_calorie_goal;
   const eaten = today?.totals?.calories ?? 0;
@@ -391,7 +307,6 @@ function TodayView({
         </div>
 
       <PhotoMealFlow
-        sectionRef={photoFlowRef}
         mode={aiFlowMode}
         onModeChange={setAiFlowMode}
         busy={busy}
@@ -434,40 +349,23 @@ function TodayView({
 
       <section className="section-block saved-meals-section">
         <div className="section-heading">
-          <div>
-            <p className="eyebrow">YOUR REPEAT FAVORITES</p>
-            <h2>Saved meals <span className="count-pill">{savedMeals.length}</span></h2>
-          </div>
-          <div className="saved-meal-header-actions">
-            <button className="button button-outline photo-template-shortcut" onClick={() => {
-              setAiFlowMode('template');
-              photoFlowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }}>Create from Photo / AI</button>
-            {!addingSavedMeal && !editingSavedMeal && (
-              <button className="button button-outline" onClick={() => setAddingSavedMeal(true)}>+ New template</button>
-            )}
-          </div>
+          <h2>Saved meals <span className="count-pill">{savedMeals.length}</span></h2>
         </div>
-
-        {(addingSavedMeal || editingSavedMeal) && (
+        {editingSavedMeal && (
           <article className="card form-card saved-meal-editor">
-            <div className="form-card-heading">
-              <p className="eyebrow">{editingSavedMeal ? 'EDIT TEMPLATE' : 'NEW TEMPLATE'}</p>
-              <h3>{editingSavedMeal ? 'Keep this one handy.' : 'Save a meal to repeat.'}</h3>
-            </div>
+            <div className="form-card-heading"><p className="eyebrow">EDIT SAVED MEAL</p><h3>Update this template.</h3></div>
             <SavedMealForm
-              key={editingSavedMeal?.id ?? 'new-saved-meal'}
+              key={editingSavedMeal.id}
               initial={editingSavedMeal}
               busy={busy}
               onSave={async (payload) => {
-                const saved = await onSavedMealSave(payload, editingSavedMeal?.id);
-                if (saved) { setEditingSavedMeal(null); setAddingSavedMeal(false); }
+                const saved = await onSavedMealSave(payload, editingSavedMeal.id);
+                if (saved) setEditingSavedMeal(null);
               }}
-              onCancel={() => { setEditingSavedMeal(null); setAddingSavedMeal(false); }}
+              onCancel={() => setEditingSavedMeal(null)}
             />
           </article>
         )}
-
         <div className="saved-meal-list">
           {savedMeals.map((savedMeal) => (
             <SavedMealRow
@@ -475,13 +373,11 @@ function TodayView({
               savedMeal={savedMeal}
               busy={busy}
               onLog={onLogSavedMeal}
-              onEdit={() => { setEditingSavedMeal(savedMeal); setAddingSavedMeal(false); }}
+              onEdit={() => setEditingSavedMeal(savedMeal)}
               onDelete={() => onSavedMealDelete(savedMeal.id)}
             />
           ))}
-          {!savedMeals.length && !addingSavedMeal && (
-            <div className="saved-empty-state">Save a favorite here for a quick log next time.</div>
-          )}
+          {!savedMeals.length && <div className="saved-empty-state">Save any meal from the review screen above for one-tap logging.</div>}
         </div>
       </section>
 
@@ -524,7 +420,6 @@ function TodayView({
 }
 
 function SavedMealRow({ savedMeal, busy, onLog, onEdit, onDelete }) {
-  const [servings, setServings] = useState('1');
   return (
     <article className="card saved-meal-row">
       <div className="saved-meal-main">
@@ -541,11 +436,7 @@ function SavedMealRow({ savedMeal, busy, onLog, onEdit, onDelete }) {
         </p>
         {savedMeal.health_score != null && <HealthBadge score={savedMeal.health_score} note={savedMeal.health_note} />}
         <div className="saved-meal-actions">
-          <label className="servings-field">
-            Servings
-            <input type="number" min="0.1" step="0.1" value={servings} onChange={(event) => setServings(event.target.value)} />
-          </label>
-          <button className="button button-primary button-small" disabled={busy || !Number(servings)} onClick={() => onLog(savedMeal.id, Number(servings))}>Log now</button>
+          <button className="button button-primary button-small" disabled={busy} onClick={() => onLog(savedMeal.id, 1)}>Log now</button>
           <button className="text-button" onClick={onEdit}>Edit</button>
           <button className="text-button text-button-danger" onClick={onDelete}>Delete</button>
         </div>
@@ -554,11 +445,12 @@ function SavedMealRow({ savedMeal, busy, onLog, onEdit, onDelete }) {
   );
 }
 
-function PhotoMealFlow({ sectionRef, mode, onModeChange, busy, onAnalyze, onLog, onSaveTemplate }) {
+function PhotoMealFlow({ mode, onModeChange, busy, onAnalyze, onLog, onSaveTemplate }) {
   const [photo, setPhoto] = useState(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [caption, setCaption] = useState('');
   const [analysis, setAnalysis] = useState(null);
+  const [analysisMode, setAnalysisMode] = useState('photo');
   const [mealName, setMealName] = useState('');
   const [portion, setPortion] = useState(1);
   const [portionInput, setPortionInput] = useState('1');
@@ -567,11 +459,6 @@ function PhotoMealFlow({ sectionRef, mode, onModeChange, busy, onAnalyze, onLog,
   const [freeText, setFreeText] = useState('');
   const [compressing, setCompressing] = useState(false);
   const [photoError, setPhotoError] = useState('');
-  const captionInputRef = useRef(null);
-
-  useEffect(() => {
-    if ((mode === 'template' || mode === 'text') && !analysis) captionInputRef.current?.focus();
-  }, [mode, analysis]);
 
   useEffect(() => {
     if (!photo) { setPreviewUrl(''); return undefined; }
@@ -582,7 +469,6 @@ function PhotoMealFlow({ sectionRef, mode, onModeChange, busy, onAnalyze, onLog,
 
   async function choosePhoto(file) {
     if (!file) return;
-    if (mode !== 'template') onModeChange('photo');
     setCompressing(true);
     setPhotoError('');
     try {
@@ -600,9 +486,9 @@ function PhotoMealFlow({ sectionRef, mode, onModeChange, busy, onAnalyze, onLog,
   }
 
   async function submitAnalysis(refine = false) {
-    if (!photo && !caption.trim()) return;
+    if (mode === 'text' ? !caption.trim() : !photo && !caption.trim()) return;
     const form = new FormData();
-    if (photo) form.append('image', photo, 'meal.jpg');
+    if (photo && (refine ? analysisMode === 'photo' : mode === 'photo')) form.append('image', photo, 'meal.jpg');
     if (caption.trim()) form.append('caption', caption.trim());
     if (refine) {
       form.append('previous_json', JSON.stringify(analysis));
@@ -610,6 +496,7 @@ function PhotoMealFlow({ sectionRef, mode, onModeChange, busy, onAnalyze, onLog,
     }
     const result = await onAnalyze(form);
     if (result) {
+      if (!refine) setAnalysisMode(mode);
       setAnalysis(result);
       setMealName(result.meal_name);
       setPortion(1);
@@ -671,43 +558,36 @@ function PhotoMealFlow({ sectionRef, mode, onModeChange, busy, onAnalyze, onLog,
     setCaption('');
     setAnswers({});
     setFreeText('');
-    onModeChange(null);
   }
 
   return (
-    <div className="photo-meal-flow" ref={sectionRef}>
-      {!mode && (
-        <div className="meal-entry-actions">
-          <label className="button button-primary photo-file-button">Log by photo<input className="file-input-hidden" type="file" accept="image/*" capture="environment" onChange={(event) => choosePhoto(event.target.files?.[0])} /></label>
-          <button className="button button-outline" onClick={() => onModeChange('text')}>Log by text</button>
+    <div className="photo-meal-flow">
+      <div className="meal-entry-toggle" role="tablist" aria-label="Meal entry method">
+        <button type="button" role="tab" aria-selected={mode === 'photo'} className={mode === 'photo' ? 'selected' : ''} onClick={() => onModeChange('photo')}>Log by photo</button>
+        <button type="button" role="tab" aria-selected={mode === 'text'} className={mode === 'text' ? 'selected' : ''} onClick={() => onModeChange('text')}>Log by text</button>
+      </div>
+      <article className="card photo-card">
+        {!analysis && <>
+        <div className="photo-prompt">
+          <div className="photo-glyph" aria-hidden="true">AI</div>
+          <div><strong>{mode === 'text' ? 'Describe what you had.' : 'Add a meal photo.'}</strong><p>Review every estimate before saving.</p></div>
         </div>
-      )}
-      {mode && !analysis && <div className="photo-flow-heading"><p className="eyebrow">{mode === 'template' ? 'CREATE A SAVED MEAL' : 'AI MEAL ANALYSIS'}</p><button className="text-button" onClick={reset}>Cancel</button></div>}
-      {(mode || analysis) && <article className="card photo-card">
-        {mode && !analysis && (
-          <>
-            <div className="photo-prompt">
-              <div className="photo-glyph" aria-hidden="true">◉</div>
-              <div><strong>{mode === 'template' ? 'Create a reusable meal.' : mode === 'text' ? 'Describe what you had.' : 'Add a meal photo.'}</strong><p>Review every estimate before saving.</p></div>
-            </div>
-            {previewUrl && <img className="meal-photo-preview" src={previewUrl} alt="Selected meal" />}
-            {mode !== 'text' && <div className="photo-actions"><label className="button button-outline photo-file-button">{compressing ? 'Preparing photo?' : photo ? 'Change photo' : 'Choose a photo'}<input className="file-input-hidden" type="file" accept="image/*" capture="environment" onChange={(event) => choosePhoto(event.target.files?.[0])} /></label></div>}
-            {photo && <p className="photo-size-note">Compressed to JPEG · {Math.round(photo.size / 1024)} KB · kept only while this review is open</p>}
-            <label className="caption-field">{mode === 'text' ? 'What did you eat or drink?' : 'Add a description'} <span>{photo ? 'Optional with a photo' : mode === 'template' ? 'Describe it or add a photo' : 'Optional'}</span>
-              <textarea ref={captionInputRef} value={caption} maxLength={1000} onChange={(event) => setCaption(event.target.value)} placeholder="For example: 2 eggs on sourdough with butter" />
-            </label>
-            {photoError && <p className="form-error" role="alert">{photoError}</p>}
-            <button className="button button-primary" disabled={(!photo && !caption.trim()) || busy || compressing} onClick={() => submitAnalysis()}>
-              {busy ? 'Analyzing…' : 'Analyze meal'}
-            </button>
-          </>
-        )}
-
+        {mode === 'photo' && <>
+          {previewUrl && <img className="meal-photo-preview" src={previewUrl} alt="Selected meal" />}
+          <div className="photo-actions"><label className="button button-outline photo-file-button">{compressing ? 'Preparing photo...' : photo ? 'Change photo' : 'Choose camera or library'}<input className="file-input-hidden" type="file" accept="image/*" capture="environment" onChange={(event) => choosePhoto(event.target.files?.[0])} /></label></div>
+          {photo && <p className="photo-size-note">Compressed to JPEG | {Math.round(photo.size / 1024)} KB | kept only while this review is open</p>}
+        </>}
+        <label className="caption-field">{mode === 'text' ? 'What did you eat or drink?' : 'Add a caption'} <span>{mode === 'photo' ? 'Optional' : 'Describe your meal or drink'}</span>
+          <textarea value={caption} maxLength={1000} onChange={(event) => setCaption(event.target.value)} placeholder={mode === 'text' ? 'For example: 2 eggs on sourdough with butter, or 2 pints and a cheeseburger' : 'Add a short caption'} />
+        </label>
+        {photoError && <p className="form-error" role="alert">{photoError}</p>}
+        <button className="button button-primary" disabled={(mode === 'photo' ? !photo && !caption.trim() : !caption.trim()) || busy || compressing} onClick={() => submitAnalysis()}>{busy ? 'Analyzing...' : 'Analyze'}</button>
+        </>}
         {analysis && totals && (
           <div className="analysis-review">
             <div className="review-heading">
               <div><p className="eyebrow">ESTIMATE · REVIEW BEFORE SAVING</p><h3>{analysis.meal_name}</h3></div>
-              {previewUrl && <img className="review-thumbnail" src={previewUrl} alt="Meal being reviewed" />}
+              {analysisMode === 'photo' && previewUrl && <img className="review-thumbnail" src={previewUrl} alt="Meal being reviewed" />}
             </div>
             <label className="meal-name-edit">Meal name
               <input maxLength="200" value={mealName} onChange={(event) => setMealName(event.target.value)} />
@@ -789,17 +669,12 @@ function PhotoMealFlow({ sectionRef, mode, onModeChange, busy, onAnalyze, onLog,
               </div>
             )}
             <div className="form-actions review-actions">
-              {mode === 'template' ? <>
-                <button className="button button-primary" disabled={busy} onClick={saveTemplate}>{busy ? 'Saving?' : 'Save as template'}</button>
-                <button className="button button-outline" disabled={busy} onClick={logMeal}>Log meal</button>
-              </> : <>
-                <button className="button button-primary" disabled={busy} onClick={logMeal}>{busy ? 'Saving?' : 'Log meal'}</button>
-                <button className="button button-outline" disabled={busy} onClick={saveTemplate}>Save as template</button>
-              </>}
+              <button className="button button-primary" disabled={busy} onClick={logMeal}>{busy ? 'Saving...' : 'Log meal'}</button>
+              <button className="button button-outline" disabled={busy} onClick={saveTemplate}>Save to saved meals</button>
             </div>
           </div>
         )}
-      </article>}
+      </article>
     </div>
   );
 }
@@ -1147,14 +1022,6 @@ function App() {
                 body: getSavedMealPayload(meal),
               }),
               'Saved as a reusable template.',
-            )}
-            onMealSave={(payload, mealId) => perform(
-              () => apiRequest(mealId ? `/api/meals/${mealId}` : '/api/meals', {
-                passcode,
-                method: mealId ? 'PUT' : 'POST',
-                body: payload,
-              }),
-              mealId ? 'Meal updated.' : 'Meal added.',
             )}
             onMealDelete={(mealId) => perform(
               () => apiRequest(`/api/meals/${mealId}`, { passcode, method: 'DELETE' }),

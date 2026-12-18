@@ -149,16 +149,10 @@ input::placeholder { color: #b0b8b1; }
 .weigh-form-compact { grid-template-columns: 1fr 1fr; align-items: end; }
 .weigh-form-compact .form-actions { grid-column: 1 / -1; }
 
-.photo-meal-section { margin-top: 38px; }
-.saved-meals-section .section-heading { flex-wrap: wrap; }
-.saved-meal-header-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 9px; margin-left: auto; }
-.meal-entry-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 13px; }
-.meal-entry-actions > * { width: 100%; }
 .photo-meal-flow { scroll-margin-top: 24px; }
-.photo-flow-heading { display: flex; align-items: center; justify-content: space-between; margin: 1px 2px 10px; }
-.photo-flow-heading .eyebrow { margin: 0; }
-.photo-cancel { margin: 10px 0 0 10px; }
-.photo-template-shortcut { min-height: 36px; padding: 0 10px; font-size: 10px; }
+.meal-entry-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 12px; padding: 4px; border: 1px solid #e2e9e2; border-radius: 13px; background: #edf2ec; }
+.meal-entry-toggle button { min-height: 40px; border: 0; border-radius: 9px; color: #74827a; background: transparent; font-size: 12px; font-weight: 600; }
+.meal-entry-toggle button.selected { color: var(--deep); background: white; box-shadow: 0 2px 7px rgba(31, 59, 47, .09); }
 .photo-card { padding: 21px; }
 .photo-prompt { display: flex; align-items: center; gap: 13px; margin-bottom: 17px; }
 .photo-glyph { display: grid; width: 44px; height: 44px; flex: 0 0 auto; place-items: center; border-radius: 15px; color: #e5b25e; background: #f7f0e2; font-size: 27px; }
@@ -288,8 +282,7 @@ textarea:focus { border-color: #85aa98; box-shadow: 0 0 0 3px rgba(127,169,149,.
   .macro-card .card-topline { margin-bottom: 0; }
   .section-block { margin-top: 31px; }
   .section-heading { align-items: flex-end; }
-  .saved-meal-header-actions { width: 100%; justify-content: flex-start; margin-left: 0; }
-  .meal-entry-actions { gap: 8px; }
+  .meal-entry-toggle button { min-height: 43px; }
   .meal-row { gap: 10px; padding: 14px 12px; }
   .meal-icon { width: 34px; height: 34px; }
   .meal-title-line { gap: 8px; }
