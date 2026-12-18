@@ -1,0 +1,30 @@
+CREATE TABLE IF NOT EXISTS profile (
+    id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    current_calorie_goal INTEGER
+        CHECK (current_calorie_goal IS NULL OR current_calorie_goal > 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS meals (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 200),
+    calories INTEGER NOT NULL CHECK (calories >= 0),
+    protein_g NUMERIC(7, 2) NOT NULL DEFAULT 0 CHECK (protein_g >= 0),
+    carbohydrates_g NUMERIC(7, 2) NOT NULL DEFAULT 0 CHECK (carbohydrates_g >= 0),
+    fat_g NUMERIC(7, 2) NOT NULL DEFAULT 0 CHECK (fat_g >= 0),
+    eaten_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS meals_eaten_at_idx ON meals (eaten_at DESC);
+
+CREATE TABLE IF NOT EXISTS weigh_ins (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    weight_kg NUMERIC(7, 3) NOT NULL CHECK (weight_kg > 0),
+    measured_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS weigh_ins_measured_at_idx
+    ON weigh_ins (measured_at DESC);

@@ -1,0 +1,25 @@
+"""Apply the initial schema using the direct, unpooled Neon URL."""
+
+import os
+from pathlib import Path
+
+import psycopg
+
+
+def main() -> None:
+    database_url = os.getenv("DATABASE_URL_UNPOOLED")
+    if not database_url:
+        raise SystemExit("DATABASE_URL_UNPOOLED must be set to run the schema script")
+
+    schema = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
+    try:
+        with psycopg.connect(database_url, connect_timeout=10) as connection:
+            connection.execute(schema, prepare=False)
+    except psycopg.Error as exc:
+        raise SystemExit(f"Schema initialization failed: {exc}") from exc
+
+    print("Schema initialized successfully.")
+
+
+if __name__ == "__main__":
+    main()

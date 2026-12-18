@@ -1,0 +1,23 @@
+"""Request models for manual Phase 1A CRUD."""
+
+from datetime import datetime
+
+from pydantic import BaseModel, Field
+
+
+class MealInput(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    calories: int = Field(ge=0)
+    protein_g: float = Field(default=0, ge=0)
+    carbohydrates_g: float = Field(default=0, ge=0)
+    fat_g: float = Field(default=0, ge=0)
+    eaten_at: datetime | None = None
+
+
+class WeighInInput(BaseModel):
+    weight_kg: float = Field(gt=0, le=1000)
+    measured_at: datetime | None = None
+
+
+class ProfileInput(BaseModel):
+    current_calorie_goal: int | None = Field(default=None, gt=0)

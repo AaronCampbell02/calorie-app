@@ -1,0 +1,62 @@
+# Backend (Phase 1A)
+
+## Configure and run
+
+Install dependencies from the project root:
+
+```powershell
+python -m pip install -r backend/requirements.txt
+```
+
+Set `DATABASE_URL_UNPOOLED` to Neon direct connection URL and initialize the
+schema. The script reads only the unpooled URL:
+
+```powershell
+$env:DATABASE_URL_UNPOOLED = "postgresql://..."
+python backend/init_db.py
+```
+
+Set the pooled runtime URL and passcode, then start the API from the project
+root. `APP_TIMEZONE` defaults to `UTC`; set it to an IANA timezone such as
+`Europe/London` to define which local day `/api/today` and the meal date filter
+use.
+
+```powershell
+$env:DATABASE_URL = "postgresql://..."
+$env:APP_PASSCODE = "choose-a-private-passcode"
+$env:APP_TIMEZONE = "Europe/London"
+python -m uvicorn app.main:app --app-dir backend --reload
+```
+
+The app uses `DATABASE_URL` for runtime requests. Send `X-App-Passcode` on every
+API request except `GET /api/health`. API documentation routes are disabled.
+
+## Smoke-test the endpoints locally
+
+In a second PowerShell window, health is public:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/api/health
+```
+
+Use the passcode header for protected requests:
+
+```powershell
+$headers = @{ "X-App-Passcode" = "choose-a-private-passcode" }
+Invoke-RestMethod http://127.0.0.1:8000/api/today -Headers $headers
+Invoke-RestMethod http://127.0.0.1:8000/api/meals -Headers $headers
+Invoke-RestMethod http://127.0.0.1:8000/api/weigh-ins -Headers $headers
+Invoke-RestMethod http://127.0.0.1:8000/api/profile -Headers $headers
+```
+
+Create a meal, then use its returned `id` for `PUT` or `DELETE`:
+
+```powershell
+$meal = @{ name = "Lunch"; calories = 600; protein_g = 35; carbohydrates_g = 60; fat_g = 20 } | ConvertTo-Json
+Invoke-RestMethod http://127.0.0.1:8000/api/meals -Method Post -Headers $headers -ContentType "application/json" -Body $meal
+```
+
+The remaining write routes accept JSON: `POST /api/weigh-ins` with
+`weight_kg`, and `PUT /api/profile` with `current_calorie_goal`. Meal and
+weigh-in timestamps are optional ISO 8601 values; omitted timestamps use the
+current time.
