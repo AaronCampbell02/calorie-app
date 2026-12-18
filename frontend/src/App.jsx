@@ -459,6 +459,7 @@ function PhotoMealFlow({ mode, onModeChange, busy, onAnalyze, onLog, onSaveTempl
   const [freeText, setFreeText] = useState('');
   const [compressing, setCompressing] = useState(false);
   const [photoError, setPhotoError] = useState('');
+  const [savingBoth, setSavingBoth] = useState(false);
 
   useEffect(() => {
     if (!photo) { setPreviewUrl(''); return undefined; }
@@ -541,11 +542,21 @@ function PhotoMealFlow({ mode, onModeChange, busy, onAnalyze, onLog, onSaveTempl
     if (await onLog(mealPayload())) reset();
   }
 
-  async function saveTemplate() {
+  function savedMealPayload() {
     const payload = mealPayload();
     payload.carbs_g = payload.carbohydrates_g;
     delete payload.carbohydrates_g;
-    if (await onSaveTemplate(payload)) reset();
+    return payload;
+  }
+
+  async function logAndSave() {
+    setSavingBoth(true);
+    try {
+      if (!await onLog(mealPayload())) return;
+      if (await onSaveTemplate(savedMealPayload())) reset();
+    } finally {
+      setSavingBoth(false);
+    }
   }
 
   function reset() {
@@ -669,8 +680,8 @@ function PhotoMealFlow({ mode, onModeChange, busy, onAnalyze, onLog, onSaveTempl
               </div>
             )}
             <div className="form-actions review-actions">
-              <button className="button button-primary" disabled={busy} onClick={logMeal}>{busy ? 'Saving...' : 'Log meal'}</button>
-              <button className="button button-outline" disabled={busy} onClick={saveTemplate}>Save to saved meals</button>
+              <button className="button button-primary" disabled={busy || savingBoth} onClick={logMeal}>{busy ? 'Saving...' : 'Log meal'}</button>
+              <button className="button button-outline" disabled={busy || savingBoth} onClick={logAndSave}>{savingBoth ? 'Logging and saving...' : 'Log & Save'}</button>
             </div>
           </div>
         )}

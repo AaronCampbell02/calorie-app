@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+from decimal import Decimal
 
 from fastapi import HTTPException
 from google import genai
@@ -12,7 +13,11 @@ from .models import MealAnalysisResult
 
 logger = logging.getLogger(__name__)
 
-PROMPT = """Estimate the foods and nutrition in the provided meal photo, text description, or both. Support photo-only, photo plus caption, and text-only descriptions such as restaurant meals or drinks at a bar. Treat explicit quantities in the caption literally when estimating totals and items (for example, 'I had 2 of these', 'half portion', or '2 pints'); do not estimate only one serving when the user states a quantity. Return plausible estimates, not false precision. All macro amounts are grams. Include a per-item portion description and macro breakdown. The top-level totals should equal the sum of the items, rounded sensibly. Score food quality from 0 to 100 while ignoring calorie quantity; consider whole versus processed foods, fibre, protein quality, micronutrients, added sugars, and saturated fat. Give one concise sentence explaining the score. List short assumptions. Ask no more than three useful questions only when a missing detail would materially change the estimate. On a refinement pass, return an empty clarifying_questions array. Do not include a confidence rating or extra fields. This is an estimate, not medical advice."""
+PROMPT = """Estimate the foods and nutrition in the provided meal photo, text description, or both. Support photo-only, photo plus caption, and text-only descriptions such as restaurant meals or drinks at a bar. Treat explicit quantities in the caption literally (for example, 'I had 2 of these', 'half portion', or '2 pints'); do not estimate only one serving when a quantity is stated.
+
+When a quantity is vague, use a realistic standard UK supermarket or home portion rather than assuming a large restaurant serving. Examples: dips such as hummus default to about 2 tablespoons / 30 g; a slice of ciabatta defaults to about 45-50 g. Apply similar sensible household portions to other unspecified foods, and state any material portion assumptions clearly in the assumptions array.
+
+For every item, first estimate its amount in grams and include that estimate in the item's portion field (include a familiar measure too, such as '2 tbsp, about 30 g' or '1 slice, about 48 g'). Then estimate that item's calories, protein, carbohydrates, fat, and fibre from the estimated amount. The item breakdown is the source of truth for nutrition totals. All macro amounts are grams. Return plausible estimates, not false precision. Score food quality from 0 to 100 while ignoring calorie quantity; consider whole versus processed foods, fibre, protein quality, micronutrients, added sugars, and saturated fat. Give one concise sentence explaining the score. List short assumptions. Ask no more than three useful questions only when a missing detail would materially change the estimate. On a refinement pass, return an empty clarifying_questions array. Do not include a confidence rating or extra fields. This is an estimate, not medical advice."""
 
 
 def analyze_photo(
@@ -54,7 +59,7 @@ def analyze_photo(
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
                 response_schema=MealAnalysisResult,
-                temperature=0.2,
+                temperature=0,
             ),
         )
         if not response.text:
@@ -62,6 +67,23 @@ def analyze_photo(
         result = MealAnalysisResult.model_validate_json(response.text)
         if refining:
             result = result.model_copy(update={"clarifying_questions": []})
+        result = result.model_copy(
+            update={
+                "calories": sum(item.calories for item in result.items),
+                "protein_g": float(
+                    sum((Decimal(str(item.protein_g)) for item in result.items), Decimal(0))
+                ),
+                "carbs_g": float(
+                    sum((Decimal(str(item.carbs_g)) for item in result.items), Decimal(0))
+                ),
+                "fat_g": float(
+                    sum((Decimal(str(item.fat_g)) for item in result.items), Decimal(0))
+                ),
+                "fibre_g": float(
+                    sum((Decimal(str(item.fibre_g)) for item in result.items), Decimal(0))
+                ),
+            }
+        )
         return result
     except errors.APIError as exc:
         logger.exception(
