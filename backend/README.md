@@ -39,8 +39,8 @@ Saved meal templates are available through `GET/POST /api/saved-meals` and
 `POST /api/saved-meals/{id}/log`; an optional JSON body such as
 `{"servings": 1.5}` scales the logged nutrition, and omitted servings defaults
 to `1`.
-`POST /api/meals/analyze` accepts a multipart image and optional caption or
-refinement fields. Uploaded bytes are processed in memory and never written to
+`POST /api/meals/analyze` accepts an optional multipart image, caption or text
+description, and optional refinement fields. Uploaded bytes are processed in memory and never written to
 the database or filesystem. Rerun `python backend/init_db.py` with
 `DATABASE_URL_UNPOOLED` after updating an existing database to add fibre,
 item-breakdown, and health-score columns.

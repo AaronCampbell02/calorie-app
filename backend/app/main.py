@@ -132,11 +132,12 @@ async def analyze_meal_photo(
         elif field_name:
             fields[field_name] = payload.decode(part.get_content_charset() or "utf-8", errors="replace")
 
-    if mime_type not in {"image/jpeg", "image/png", "image/webp"}:
+    if image_bytes is not None and mime_type not in {"image/jpeg", "image/png", "image/webp"}:
         raise HTTPException(status_code=415, detail="Choose a JPEG, PNG, or WebP image")
-    if not image_bytes:
-        raise HTTPException(status_code=400, detail="The selected image is empty")
-    if len(image_bytes) > MAX_MEAL_IMAGE_BYTES:
+    if image_bytes == b"":
+        image_bytes = None
+        mime_type = None
+    if image_bytes is not None and len(image_bytes) > MAX_MEAL_IMAGE_BYTES:
         raise HTTPException(status_code=413, detail="Image is too large; choose a smaller photo")
 
     def parse_form_json(value: str | None, field: str) -> Any:
@@ -149,8 +150,11 @@ async def analyze_meal_photo(
 
     previous = parse_form_json(fields.get("previous_json"), "previous_json")
     answers = parse_form_json(fields.get("answers_json"), "answers_json")
+    caption = fields.get("caption", "").strip()
+    if image_bytes is None and not caption:
+        raise HTTPException(status_code=400, detail="Add a photo or describe what you ate or drank")
     return await run_in_threadpool(
-        analyze_photo, image_bytes, mime_type, fields.get("caption"), previous, answers
+        analyze_photo, image_bytes, mime_type, caption or None, previous, answers
     )
 
 

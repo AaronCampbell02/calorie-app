@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest, UnauthorizedError } from './api.js';
 
 const PASSCODE_KEY = 'daywell-passcode';
@@ -327,6 +327,7 @@ function TodayView({
   onSavedMealDelete,
   onLogSavedMeal,
 }) {
+  const photoFlowRef = useRef(null);
   const [editingMeal, setEditingMeal] = useState(null);
   const [addingMeal, setAddingMeal] = useState(false);
   const [editingSavedMeal, setEditingSavedMeal] = useState(null);
@@ -386,6 +387,7 @@ function TodayView({
       </section>
 
       <PhotoMealFlow
+        sectionRef={photoFlowRef}
         busy={busy}
         onAnalyze={onAnalyzePhoto}
         onLog={onLogAnalyzedMeal}
@@ -398,6 +400,7 @@ function TodayView({
             <p className="eyebrow">YOUR REPEAT FAVORITES</p>
             <h2>Saved meals <span className="count-pill">{savedMeals.length}</span></h2>
           </div>
+          <button className="button button-outline photo-template-shortcut" onClick={() => photoFlowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Create from Photo / AI</button>
           {!addingSavedMeal && !editingSavedMeal && (
             <button className="button button-outline" onClick={() => setAddingSavedMeal(true)}><span aria-hidden="true">＋</span> New template</button>
           )}
@@ -572,12 +575,14 @@ function SavedMealRow({ savedMeal, busy, onLog, onEdit, onDelete }) {
   );
 }
 
-function PhotoMealFlow({ busy, onAnalyze, onLog, onSaveTemplate }) {
+function PhotoMealFlow({ sectionRef, busy, onAnalyze, onLog, onSaveTemplate }) {
   const [photo, setPhoto] = useState(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [caption, setCaption] = useState('');
   const [analysis, setAnalysis] = useState(null);
+  const [mealName, setMealName] = useState('');
   const [portion, setPortion] = useState(1);
+  const [portionInput, setPortionInput] = useState('1');
   const [totals, setTotals] = useState(null);
   const [answers, setAnswers] = useState({});
   const [freeText, setFreeText] = useState('');
@@ -601,6 +606,7 @@ function PhotoMealFlow({ busy, onAnalyze, onLog, onSaveTemplate }) {
       setAnalysis(null);
       setTotals(null);
       setPortion(1);
+      setPortionInput('1');
     } catch (error) {
       setPhotoError(error.message || 'Could not read this photo. Try a JPEG or PNG.');
     } finally {
@@ -611,7 +617,7 @@ function PhotoMealFlow({ busy, onAnalyze, onLog, onSaveTemplate }) {
   async function submitAnalysis(refine = false) {
     if (!photo) return;
     const form = new FormData();
-    form.append('image', photo, 'meal.jpg');
+    if (photo) form.append('image', photo, 'meal.jpg');
     if (caption.trim()) form.append('caption', caption.trim());
     if (refine) {
       form.append('previous_json', JSON.stringify(analysis));
@@ -620,7 +626,9 @@ function PhotoMealFlow({ busy, onAnalyze, onLog, onSaveTemplate }) {
     const result = await onAnalyze(form);
     if (result) {
       setAnalysis(result);
+      setMealName(result.meal_name);
       setPortion(1);
+      setPortionInput('1');
       setTotals({
         calories: result.calories,
         protein_g: result.protein_g,
@@ -645,7 +653,7 @@ function PhotoMealFlow({ busy, onAnalyze, onLog, onSaveTemplate }) {
 
   function mealPayload() {
     return {
-      name: analysis.meal_name,
+      name: mealName.trim() || analysis.meal_name,
       calories: Number(totals.calories),
       protein_g: Number(totals.protein_g),
       carbohydrates_g: Number(totals.carbs_g),
@@ -671,14 +679,17 @@ function PhotoMealFlow({ busy, onAnalyze, onLog, onSaveTemplate }) {
   function reset() {
     setPhoto(null);
     setAnalysis(null);
+    setMealName('');
     setTotals(null);
+    setPortion(1);
+    setPortionInput('1');
     setCaption('');
     setAnswers({});
     setFreeText('');
   }
 
   return (
-    <section className="section-block photo-meal-section">
+    <section className="section-block photo-meal-section" ref={sectionRef}>
       <div className="section-heading">
         <div>
           <p className="eyebrow">A CLEARER WAY TO LOG</p>
@@ -691,7 +702,7 @@ function PhotoMealFlow({ busy, onAnalyze, onLog, onSaveTemplate }) {
           <>
             <div className="photo-prompt">
               <div className="photo-glyph" aria-hidden="true">◉</div>
-              <div><strong>Show us what’s on your plate.</strong><p>We’ll estimate nutrition for you to review.</p></div>
+              <div><strong>Show us what’s on your plate—or describe it.</strong><p>Photo or text both work. Review every estimate before saving.</p></div>
             </div>
             {previewUrl && <img className="meal-photo-preview" src={previewUrl} alt="Selected meal" />}
             <div className="photo-actions">
@@ -705,12 +716,12 @@ function PhotoMealFlow({ busy, onAnalyze, onLog, onSaveTemplate }) {
               </label>
             </div>
             {photo && <p className="photo-size-note">Compressed to JPEG · {Math.round(photo.size / 1024)} KB · kept only while this review is open</p>}
-            <label className="caption-field">Anything helpful to know? <span>Optional</span>
-              <textarea value={caption} maxLength={1000} onChange={(event) => setCaption(event.target.value)} placeholder="For example: grilled with a little olive oil" />
+            <label className="caption-field">What did you eat or drink? <span>{photo ? 'Optional with a photo' : 'Describe it to analyze without a photo'}</span>
+              <textarea value={caption} maxLength={1000} onChange={(event) => setCaption(event.target.value)} placeholder="For example: two pints of lager and half a portion of fish and chips" />
             </label>
             {photoError && <p className="form-error" role="alert">{photoError}</p>}
-            <button className="button button-primary" disabled={!photo || busy || compressing} onClick={() => submitAnalysis()}>
-              {busy ? 'Analyzing…' : 'Analyze photo'}
+            <button className="button button-primary" disabled={(!photo && !caption.trim()) || busy || compressing} onClick={() => submitAnalysis()}>
+              {busy ? 'Analyzing…' : 'Analyze meal'}
             </button>
           </>
         )}
@@ -721,10 +732,14 @@ function PhotoMealFlow({ busy, onAnalyze, onLog, onSaveTemplate }) {
               <div><p className="eyebrow">ESTIMATE · REVIEW BEFORE SAVING</p><h3>{analysis.meal_name}</h3></div>
               {previewUrl && <img className="review-thumbnail" src={previewUrl} alt="Meal being reviewed" />}
             </div>
+            <label className="meal-name-edit">Meal name
+              <input maxLength="200" value={mealName} onChange={(event) => setMealName(event.target.value)} />
+            </label>
             <div className="portion-chips" aria-label="Portion multiplier">
               {[0.5, 0.75, 1, 1.25, 1.5, 2].map((factor) => (
                 <button className={`chip${portion === factor ? ' chip-selected' : ''}`} key={factor} onClick={() => {
                   setPortion(factor);
+                  setPortionInput(String(factor));
                   setTotals({
                     calories: scaled(analysis.calories, factor, true),
                     protein_g: scaled(analysis.protein_g, factor),
@@ -734,6 +749,22 @@ function PhotoMealFlow({ busy, onAnalyze, onLog, onSaveTemplate }) {
                   });
                 }}>{factor}×</button>
               ))}
+              <label className="quantity-field">Servings / quantity
+                <input type="number" min="0.01" step="0.01" value={portionInput} onChange={(event) => {
+                  const inputValue = event.target.value;
+                  setPortionInput(inputValue);
+                  const factor = Number(inputValue);
+                  if (!Number.isFinite(factor) || factor <= 0) return;
+                  setPortion(factor);
+                  setTotals({
+                    calories: scaled(analysis.calories, factor, true),
+                    protein_g: scaled(analysis.protein_g, factor),
+                    carbs_g: scaled(analysis.carbs_g, factor),
+                    fat_g: scaled(analysis.fat_g, factor),
+                    fibre_g: scaled(analysis.fibre_g, factor),
+                  });
+                }} />
+              </label>
             </div>
             <div className="analysis-totals">
               {[

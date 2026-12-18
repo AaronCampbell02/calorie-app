@@ -150,6 +150,8 @@ input::placeholder { color: #b0b8b1; }
 .weigh-form-compact .form-actions { grid-column: 1 / -1; }
 
 .photo-meal-section { margin-top: 38px; }
+.saved-meals-section .section-heading { flex-wrap: wrap; }
+.photo-template-shortcut { min-height: 36px; padding: 0 10px; font-size: 10px; }
 .photo-card { padding: 21px; }
 .photo-prompt { display: flex; align-items: center; gap: 13px; margin-bottom: 17px; }
 .photo-glyph { display: grid; width: 44px; height: 44px; flex: 0 0 auto; place-items: center; border-radius: 15px; color: #e5b25e; background: #f7f0e2; font-size: 27px; }
@@ -169,8 +171,11 @@ textarea:focus { border-color: #85aa98; box-shadow: 0 0 0 3px rgba(127,169,149,.
 .review-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .review-heading .eyebrow { margin-bottom: 4px; }
 .review-heading h3 { margin: 0; }
+.meal-name-edit { max-width: 420px; }
 .review-thumbnail { width: 64px; height: 64px; border-radius: 14px; object-fit: cover; }
 .portion-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.quantity-field { display: flex; align-items: center; gap: 7px; margin-left: 4px; color: #74837a; font-size: 10px; white-space: nowrap; }
+.quantity-field input { width: 76px; min-height: 32px; padding: 0 8px; font-size: 12px; }
 .chip { min-height: 32px; padding: 0 11px; border: 1px solid #e1e8e0; border-radius: 99px; color: #74837a; background: #fbfcfa; font-size: 10px; font-weight: 600; }
 .chip-selected { border-color: #91ad96; color: #3f6850; background: #edf4ed; }
 .analysis-totals { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 9px; }
@@ -305,3 +310,6 @@ textarea:focus { border-color: #85aa98; box-shadow: 0 0 0 3px rgba(127,169,149,.
   .button { padding-right: 11px; padding-left: 11px; }
   .bottom-nav { padding-right: 16px; padding-left: 16px; }
 }
+
+/* Prevent iOS Safari from zooming controls when they receive focus. */
+input, select, textarea { font-size: 16px !important; }

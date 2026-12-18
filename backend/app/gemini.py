@@ -10,12 +10,12 @@ from google.genai import errors, types
 from .models import MealAnalysisResult
 
 
-PROMPT = """Estimate the foods and nutrition visible in this meal photo. Use the caption and refinement answers when present. Return plausible estimates, not false precision. All macro amounts are grams. Include a per-item portion description and macro breakdown. The top-level totals should equal the sum of the items, rounded sensibly. Score food quality from 0 to 100 while ignoring calorie quantity; consider whole versus processed foods, fibre, protein quality, micronutrients, added sugars, and saturated fat. Give one concise sentence explaining the score. List short assumptions. Ask no more than three useful questions only when a missing detail would materially change the estimate. On a refinement pass, return an empty clarifying_questions array. Do not include a confidence rating or extra fields. This is an estimate, not medical advice."""
+PROMPT = """Estimate the foods and nutrition in the provided meal photo, text description, or both. Support photo-only, photo plus caption, and text-only descriptions such as restaurant meals or drinks at a bar. Treat explicit quantities in the caption literally when estimating totals and items (for example, 'I had 2 of these', 'half portion', or '2 pints'); do not estimate only one serving when the user states a quantity. Return plausible estimates, not false precision. All macro amounts are grams. Include a per-item portion description and macro breakdown. The top-level totals should equal the sum of the items, rounded sensibly. Score food quality from 0 to 100 while ignoring calorie quantity; consider whole versus processed foods, fibre, protein quality, micronutrients, added sugars, and saturated fat. Give one concise sentence explaining the score. List short assumptions. Ask no more than three useful questions only when a missing detail would materially change the estimate. On a refinement pass, return an empty clarifying_questions array. Do not include a confidence rating or extra fields. This is an estimate, not medical advice."""
 
 
 def analyze_photo(
-    image_bytes: bytes,
-    mime_type: str,
+    image_bytes: bytes | None,
+    mime_type: str | None,
     caption: str | None,
     previous: object | None,
     answers: object | None,
@@ -43,9 +43,12 @@ def analyze_photo(
             api_key=api_key,
             http_options=types.HttpOptions(timeout=30_000),
         )
+        contents: list[object] = [prompt]
+        if image_bytes is not None and mime_type is not None:
+            contents.append(types.Part.from_bytes(data=image_bytes, mime_type=mime_type))
         response = client.models.generate_content(
             model=model,
-            contents=[prompt, types.Part.from_bytes(data=image_bytes, mime_type=mime_type)],
+            contents=contents,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
                 response_schema=MealAnalysisResult,
