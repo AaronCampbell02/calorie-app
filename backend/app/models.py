@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from typing import Any, Literal
 from pydantic import BaseModel, Field
+from datetime import date
 
 
 class MealInput(BaseModel):
