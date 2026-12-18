@@ -56,6 +56,16 @@ function getMealPayload(form) {
   };
 }
 
+function getSavedMealPayload(form) {
+  return {
+    name: form.name.trim(),
+    calories: Number(form.calories),
+    protein_g: Number(form.protein_g || 0),
+    carbs_g: Number(form.carbs_g ?? form.carbohydrates_g ?? 0),
+    fat_g: Number(form.fat_g || 0),
+  };
+}
+
 function getWeighInPayload(form) {
   return {
     weight_kg: Number(form.weight_kg),
@@ -121,7 +131,7 @@ function NumberField({ label, name, value, onChange, min = '0', step = '1', suff
   );
 }
 
-function MealForm({ initial, busy, onSave, onCancel }) {
+function MealForm({ initial, busy, onSave, onCancel, onSaveTemplate }) {
   const [values, setValues] = useState(() => ({
     name: initial?.name ?? '',
     calories: initial?.calories ?? '',
@@ -166,6 +176,63 @@ function MealForm({ initial, busy, onSave, onCancel }) {
       </div>
       <div className="form-actions">
         <button className="button button-primary" disabled={busy}>{busy ? 'Saving…' : initial ? 'Save changes' : 'Add meal'}</button>
+        <button
+          className="button button-outline"
+          type="button"
+          disabled={busy}
+          onClick={(event) => {
+            if (event.currentTarget.form.reportValidity()) onSaveTemplate(getSavedMealPayload(values));
+          }}
+        >
+          Save as template
+        </button>
+        <button className="button button-quiet" type="button" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+function SavedMealForm({ initial, busy, onSave, onCancel }) {
+  const [values, setValues] = useState(() => ({
+    name: initial?.name ?? '',
+    calories: initial?.calories ?? '',
+    protein_g: initial?.protein_g ?? 0,
+    carbs_g: initial?.carbs_g ?? 0,
+    fat_g: initial?.fat_g ?? 0,
+  }));
+  const update = (name) => (value) => setValues((current) => ({ ...current, [name]: value }));
+
+  return (
+    <form
+      className="stack-form editor-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSave(getSavedMealPayload(values));
+      }}
+    >
+      <label>
+        Template name
+        <input
+          autoFocus
+          maxLength="200"
+          value={values.name}
+          onChange={(event) => update('name')(event.target.value)}
+          placeholder="e.g. weekday breakfast"
+          required
+        />
+      </label>
+      <div className="form-grid form-grid-two">
+        <NumberField label="Calories" name="calories" value={values.calories} onChange={update('calories')} suffix="kcal" />
+        <span className="template-note">Values are saved per serving.</span>
+      </div>
+      <p className="field-caption">Macros · grams</p>
+      <div className="form-grid form-grid-three">
+        <NumberField label="Protein" name="protein_g" value={values.protein_g} onChange={update('protein_g')} step="0.1" suffix="g" />
+        <NumberField label="Carbs" name="carbs_g" value={values.carbs_g} onChange={update('carbs_g')} step="0.1" suffix="g" />
+        <NumberField label="Fat" name="fat_g" value={values.fat_g} onChange={update('fat_g')} step="0.1" suffix="g" />
+      </div>
+      <div className="form-actions">
+        <button className="button button-primary" disabled={busy}>{busy ? 'Saving…' : initial ? 'Save changes' : 'Save template'}</button>
         <button className="button button-quiet" type="button" onClick={onCancel}>Cancel</button>
       </div>
     </form>
@@ -202,9 +269,23 @@ function WeighInForm({ initial, busy, onSave, onCancel, compact = false }) {
   );
 }
 
-function TodayView({ today, weighIns, busy, onMealSave, onMealDelete, onWeighInSave }) {
+function TodayView({
+  today,
+  weighIns,
+  savedMeals,
+  busy,
+  onMealSave,
+  onMealDelete,
+  onWeighInSave,
+  onSaveTemplate,
+  onSavedMealSave,
+  onSavedMealDelete,
+  onLogSavedMeal,
+}) {
   const [editingMeal, setEditingMeal] = useState(null);
   const [addingMeal, setAddingMeal] = useState(false);
+  const [editingSavedMeal, setEditingSavedMeal] = useState(null);
+  const [addingSavedMeal, setAddingSavedMeal] = useState(false);
   const [showWeightForm, setShowWeightForm] = useState(false);
   const goal = today?.current_calorie_goal;
   const eaten = today?.totals?.calories ?? 0;
@@ -254,6 +335,53 @@ function TodayView({ today, weighIns, busy, onMealSave, onMealDelete, onWeighInS
         </article>
       </section>
 
+      <section className="section-block saved-meals-section">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">YOUR REPEAT FAVORITES</p>
+            <h2>Saved meals <span className="count-pill">{savedMeals.length}</span></h2>
+          </div>
+          {!addingSavedMeal && !editingSavedMeal && (
+            <button className="button button-outline" onClick={() => setAddingSavedMeal(true)}><span aria-hidden="true">＋</span> New template</button>
+          )}
+        </div>
+
+        {(addingSavedMeal || editingSavedMeal) && (
+          <article className="card form-card saved-meal-editor">
+            <div className="form-card-heading">
+              <p className="eyebrow">{editingSavedMeal ? 'EDIT TEMPLATE' : 'NEW TEMPLATE'}</p>
+              <h3>{editingSavedMeal ? 'Keep this one handy.' : 'Save a meal to repeat.'}</h3>
+            </div>
+            <SavedMealForm
+              key={editingSavedMeal?.id ?? 'new-saved-meal'}
+              initial={editingSavedMeal}
+              busy={busy}
+              onSave={async (payload) => {
+                const saved = await onSavedMealSave(payload, editingSavedMeal?.id);
+                if (saved) { setEditingSavedMeal(null); setAddingSavedMeal(false); }
+              }}
+              onCancel={() => { setEditingSavedMeal(null); setAddingSavedMeal(false); }}
+            />
+          </article>
+        )}
+
+        <div className="saved-meal-list">
+          {savedMeals.map((savedMeal) => (
+            <SavedMealRow
+              key={savedMeal.id}
+              savedMeal={savedMeal}
+              busy={busy}
+              onLog={onLogSavedMeal}
+              onEdit={() => { setEditingSavedMeal(savedMeal); setAddingSavedMeal(false); }}
+              onDelete={() => onSavedMealDelete(savedMeal.id)}
+            />
+          ))}
+          {!savedMeals.length && !addingSavedMeal && (
+            <div className="saved-empty-state">Save a favorite here for a quick log next time.</div>
+          )}
+        </div>
+      </section>
+
       <section className="section-block">
         <div className="section-heading">
           <div>
@@ -275,6 +403,7 @@ function TodayView({ today, weighIns, busy, onMealSave, onMealDelete, onWeighInS
               key={editingMeal?.id ?? 'new-meal'}
               initial={editingMeal}
               busy={busy}
+              onSaveTemplate={onSaveTemplate}
               onSave={async (payload) => {
                 const saved = await onMealSave(payload, editingMeal?.id);
                 if (saved) { setEditingMeal(null); setAddingMeal(false); }
@@ -302,6 +431,7 @@ function TodayView({ today, weighIns, busy, onMealSave, onMealDelete, onWeighInS
                 <div className="row-actions">
                   <button className="text-button" onClick={() => { setEditingMeal(meal); setAddingMeal(false); }}>Edit</button>
                   <button className="text-button text-button-danger" onClick={() => onMealDelete(meal.id)}>Delete</button>
+                  <button className="text-button" onClick={() => onSaveTemplate(getSavedMealPayload(meal))}>Save as template</button>
                 </div>
               </div>
             </article>
@@ -349,6 +479,35 @@ function TodayView({ today, weighIns, busy, onMealSave, onMealDelete, onWeighInS
         </article>
       </section>
     </>
+  );
+}
+
+function SavedMealRow({ savedMeal, busy, onLog, onEdit, onDelete }) {
+  const [servings, setServings] = useState('1');
+  return (
+    <article className="card saved-meal-row">
+      <div className="saved-meal-main">
+        <div className="meal-title-line">
+          <h3>{savedMeal.name}</h3>
+          <span className="meal-calories">{savedMeal.calories.toLocaleString()} <small>kcal</small></span>
+        </div>
+        <p className="meal-meta">
+          P {Number(savedMeal.protein_g).toFixed(0)}g
+          <span>·</span> C {Number(savedMeal.carbs_g).toFixed(0)}g
+          <span>·</span> F {Number(savedMeal.fat_g).toFixed(0)}g
+          <span>·</span> per serving
+        </p>
+        <div className="saved-meal-actions">
+          <label className="servings-field">
+            Servings
+            <input type="number" min="0.1" step="0.1" value={servings} onChange={(event) => setServings(event.target.value)} />
+          </label>
+          <button className="button button-primary button-small" disabled={busy || !Number(servings)} onClick={() => onLog(savedMeal.id, Number(servings))}>Log now</button>
+          <button className="text-button" onClick={onEdit}>Edit</button>
+          <button className="text-button text-button-danger" onClick={onDelete}>Delete</button>
+        </div>
+      </div>
+    </article>
   );
 }
 
@@ -514,6 +673,7 @@ function App() {
   const [activeTab, setActiveTab] = useState('today');
   const [today, setToday] = useState(null);
   const [weighIns, setWeighIns] = useState([]);
+  const [savedMeals, setSavedMeals] = useState([]);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(Boolean(passcode));
   const [busy, setBusy] = useState(false);
@@ -526,6 +686,7 @@ function App() {
     setPasscode('');
     setToday(null);
     setWeighIns([]);
+    setSavedMeals([]);
     setProfile(null);
     setError('');
     setNotice('');
@@ -534,14 +695,16 @@ function App() {
   }, []);
 
   const loadData = useCallback(async (code) => {
-    const [todayData, weighInData, profileData] = await Promise.all([
+    const [todayData, weighInData, profileData, savedMealData] = await Promise.all([
       apiRequest('/api/today', { passcode: code }),
       apiRequest('/api/weigh-ins', { passcode: code }),
       apiRequest('/api/profile', { passcode: code }),
+      apiRequest('/api/saved-meals', { passcode: code }),
     ]);
     setToday(todayData);
     setWeighIns(weighInData);
     setProfile(profileData);
+    setSavedMeals(savedMealData);
   }, []);
 
   useEffect(() => {
@@ -643,7 +806,36 @@ function App() {
           <TodayView
             today={today}
             weighIns={weighIns}
+            savedMeals={savedMeals}
             busy={busy}
+            onLogSavedMeal={(id, servings) => perform(
+              () => apiRequest(`/api/saved-meals/${id}/log`, {
+                passcode,
+                method: 'POST',
+                body: { servings },
+              }),
+              'Saved meal logged.',
+            )}
+            onSavedMealSave={(payload, savedMealId) => perform(
+              () => apiRequest(savedMealId ? `/api/saved-meals/${savedMealId}` : '/api/saved-meals', {
+                passcode,
+                method: savedMealId ? 'PUT' : 'POST',
+                body: payload,
+              }),
+              savedMealId ? 'Template updated.' : 'Template saved.',
+            )}
+            onSavedMealDelete={(savedMealId) => perform(
+              () => apiRequest(`/api/saved-meals/${savedMealId}`, { passcode, method: 'DELETE' }),
+              'Template deleted.',
+            )}
+            onSaveTemplate={(meal) => perform(
+              () => apiRequest('/api/saved-meals', {
+                passcode,
+                method: 'POST',
+                body: getSavedMealPayload(meal),
+              }),
+              'Saved as a reusable template.',
+            )}
             onMealSave={(payload, mealId) => perform(
               () => apiRequest(mealId ? `/api/meals/${mealId}` : '/api/meals', {
                 passcode,

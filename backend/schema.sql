@@ -28,6 +28,18 @@ CREATE TABLE IF NOT EXISTS meals (
 
 CREATE INDEX IF NOT EXISTS meals_eaten_at_idx ON meals (eaten_at DESC);
 
+CREATE TABLE IF NOT EXISTS saved_meals (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 200),
+    calories INTEGER NOT NULL CHECK (calories >= 0),
+    protein_g NUMERIC(7, 2) NOT NULL DEFAULT 0 CHECK (protein_g >= 0),
+    carbs_g NUMERIC(7, 2) NOT NULL DEFAULT 0 CHECK (carbs_g >= 0),
+    fat_g NUMERIC(7, 2) NOT NULL DEFAULT 0 CHECK (fat_g >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS saved_meals_name_idx ON saved_meals (name);
+
 CREATE TABLE IF NOT EXISTS weigh_ins (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     weight_kg NUMERIC(7, 3) NOT NULL CHECK (weight_kg > 0),

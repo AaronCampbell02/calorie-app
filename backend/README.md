@@ -1,4 +1,4 @@
-# Backend (Phase 1A)
+# Backend
 
 ## Configure and run
 
@@ -30,6 +30,11 @@ python -m uvicorn app.main:app --app-dir backend --reload
 
 The app uses `DATABASE_URL` for runtime requests. Send `X-App-Passcode` on every
 API request except `GET /api/health`. API documentation routes are disabled.
+Saved meal templates are available through `GET/POST /api/saved-meals` and
+`PUT/DELETE /api/saved-meals/{id}`. Log one with
+`POST /api/saved-meals/{id}/log`; an optional JSON body such as
+`{"servings": 1.5}` scales the logged nutrition, and omitted servings defaults
+to `1`.
 
 ## Smoke-test the endpoints locally
 
