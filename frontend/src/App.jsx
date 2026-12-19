@@ -815,9 +815,14 @@ function AnalysisView({
   const [weightDate, setWeightDate] = useState(selectedDate);
   const [weightValue, setWeightValue] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
+  const [showAllWeights, setShowAllWeights] = useState(false);
   const target = analysis?.daily_target_kcal ?? profile?.daily_target_kcal;
+  const recentWeights = [...weights].sort((a, b) => b.date.localeCompare(a.date));
+  const expandedWeights = showAllWeights && recentWeights.length > 7;
+  const visibleWeights = expandedWeights ? recentWeights : recentWeights.slice(0, 7);
 
   useEffect(() => setWeightDate(selectedDate), [selectedDate]);
+  useEffect(() => setShowAllWeights(false), [range]);
 
   async function saveWeight(event) {
     event.preventDefault();
@@ -914,8 +919,8 @@ function AnalysisView({
             <p className="trend-comparison">Expected: {analysis.expected_change_kg_per_week == null ? '—' : `${analysis.expected_change_kg_per_week.toFixed(2)} kg/week`} <span>·</span> Actual trend change: {analysis.actual_change_kg > 0 ? '+' : ''}{analysis.actual_change_kg.toFixed(2)} kg</p>
           )}
         </article>
-        <div className="recent-weight-list">
-          {weights.length ? [...weights].reverse().map((entry) => (
+        <div className={`recent-weight-list${expandedWeights ? ' recent-weight-list-expanded' : ''}`}>
+          {recentWeights.length ? visibleWeights.map((entry) => (
             <div className="recent-weight-row" key={entry.date}>
               <span>{formatDate(entry.date)}</span>
               <strong>{Number(entry.weight_kg).toFixed(1)} kg</strong>
@@ -923,6 +928,15 @@ function AnalysisView({
             </div>
           )) : <p className="form-hint">No weigh-ins in this range yet.</p>}
         </div>
+        {recentWeights.length > 7 && (
+          <button
+            className="text-button recent-weight-toggle"
+            aria-expanded={expandedWeights}
+            onClick={() => setShowAllWeights((current) => !current)}
+          >
+            {expandedWeights ? 'Show less' : 'Show all'}
+          </button>
+        )}
       </section>
 
       <section className="section-block analysis-chart-section">
