@@ -34,7 +34,8 @@ input { min-width: 0; }
   background: rgba(245, 246, 242, 0.86);
 }
 .wordmark { display: inline-flex; gap: 10px; align-items: center; color: var(--deep); font: 800 20px Manrope, sans-serif; letter-spacing: -0.8px; text-decoration: none; }
-.wordmark-dot { color: var(--orange); }
+.wordmark-mark { display: block; width: 32px; height: 32px; flex: 0 0 auto; }
+.unlock-brand-mark { display: block; width: 54px; height: 54px; margin-bottom: 25px; }
 .brand-mark { display: grid; width: 54px; height: 54px; place-items: center; border-radius: 18px; background: var(--deep); color: #f6c575; font: 800 27px Manrope, sans-serif; box-shadow: 0 12px 24px rgba(24, 59, 53, .18); }
 .brand-mark-small { width: 36px; height: 36px; border-radius: 12px; font-size: 18px; box-shadow: none; }
 .header-signout { border: 0; padding: 10px 0 10px 12px; color: #74817a; background: transparent; font-size: 13px; }
@@ -332,7 +333,6 @@ textarea:focus { border-color: #85aa98; box-shadow: 0 0 0 3px rgba(127,169,149,.
 
 .unlock-screen { display: grid; min-height: 100svh; place-items: center; align-content: center; padding: calc(30px + env(safe-area-inset-top)) 20px calc(30px + env(safe-area-inset-bottom)); background: radial-gradient(ellipse at 50% 20%, #e8eee7, transparent 47%), #f5f6f2; }
 .unlock-card { width: min(100%, 390px); padding: 34px 30px; border: 1px solid rgba(28, 55, 44, .08); border-radius: 23px; background: #fff; box-shadow: 0 18px 50px rgba(34, 55, 46, .08); }
-.unlock-card > .brand-mark { margin-bottom: 25px; }
 .unlock-card h1 { margin-bottom: 10px; font-size: 31px; }
 .unlock-card > .muted-copy { margin-bottom: 26px; font-size: 13px; }
 .unlock-form { gap: 16px; }

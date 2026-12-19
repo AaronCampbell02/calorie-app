@@ -110,14 +110,25 @@ function getWeighInPayload(form) {
   };
 }
 
+function BalanceMark({ className }) {
+  return (
+    <svg className={className} viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+      <g fill="none" stroke="#102d26" strokeWidth="3.2" strokeLinecap="round">
+        <path d="M17 29c2-9 8-13 15-13s13 4 15 13" />
+        <path d="M47 35c-2 9-8 13-15 13s-13-4-15-13" />
+      </g>
+    </svg>
+  );
+}
+
 function UnlockScreen({ onUnlock, message, busy }) {
   const [value, setValue] = useState('');
   return (
     <main className="unlock-screen">
       <div className="unlock-card">
-        <div className="brand-mark" aria-hidden="true">D</div>
+        <BalanceMark className="unlock-brand-mark" />
         <p className="eyebrow">YOUR DAILY PRACTICE</p>
-        <h1>Welcome to Daywell.</h1>
+        <h1>Welcome to Calora.</h1>
         <p className="muted-copy">A little clarity, one day at a time.</p>
         <form
           className="stack-form unlock-form"
@@ -1243,8 +1254,8 @@ function App() {
     <div className="app-shell">
       <header className="app-header">
         <a className="wordmark" href="/" onClick={(event) => { event.preventDefault(); setActiveTab('today'); }}>
-          <span className="brand-mark brand-mark-small" aria-hidden="true">D</span>
-          <span>daywell<span className="wordmark-dot">.</span></span>
+          <BalanceMark className="wordmark-mark" />
+          <span>Calora</span>
         </a>
         <button className="header-signout" onClick={() => signOut()}>Sign out</button>
       </header>

@@ -1,12 +1,12 @@
 {
-  "name": "Daywell Calorie & Weight Tracker",
-  "short_name": "Daywell",
+  "name": "Calora Calorie & Weight Tracker",
+  "short_name": "Calora",
   "description": "A calm, simple daily food and weight tracker.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f5f6f2",
-  "theme_color": "#f5f6f2",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
   "icons": [
     {
       "src": "/icons/icon-192.png",
