@@ -78,6 +78,7 @@ class ClarifyingQuestion(BaseModel):
 
 class MealAnalysisResult(BaseModel):
     meal_name: str
+    portion_notes: str = Field(max_length=500)
     calories: int = Field(ge=0)
     protein_g: float = Field(ge=0)
     carbs_g: float = Field(ge=0)

@@ -464,6 +464,7 @@ function PhotoMealFlow({ mode, onModeChange, busy, onAnalyze, onLog, onSaveTempl
   const [photo, setPhoto] = useState(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [caption, setCaption] = useState('');
+  const [notes, setNotes] = useState('');
   const [analysis, setAnalysis] = useState(null);
   const [analysisMode, setAnalysisMode] = useState('photo');
   const [mealName, setMealName] = useState('');
@@ -504,8 +505,10 @@ function PhotoMealFlow({ mode, onModeChange, busy, onAnalyze, onLog, onSaveTempl
   async function submitAnalysis(refine = false) {
     if (!refine && (mode === 'text' ? !caption.trim() : !photo && !caption.trim())) return;
     const form = new FormData();
-    if (photo && (refine ? analysisMode === 'photo' : mode === 'photo')) form.append('image', photo, 'meal.jpg');
+    const includesPhoto = refine ? analysisMode === 'photo' : mode === 'photo';
+    if (photo && includesPhoto) form.append('image', photo, 'meal.jpg');
     if (caption.trim()) form.append('caption', caption.trim());
+    if (notes.trim() && includesPhoto) form.append('notes', notes.trim());
     if (refine) {
       form.append('previous_json', JSON.stringify(analysis));
       form.append('answers_json', JSON.stringify({ ...answers, free_text: freeText.trim() }));
@@ -582,6 +585,7 @@ function PhotoMealFlow({ mode, onModeChange, busy, onAnalyze, onLog, onSaveTempl
     setPortion(1);
     setPortionInput('1');
     setCaption('');
+    setNotes('');
     setAnswers({});
     setFreeText('');
   }
@@ -606,6 +610,9 @@ function PhotoMealFlow({ mode, onModeChange, busy, onAnalyze, onLog, onSaveTempl
         <label className="caption-field">{mode === 'text' ? 'What did you eat or drink?' : 'Add a caption'} <span>{mode === 'photo' ? 'Optional' : 'Describe your meal or drink'}</span>
           <textarea value={caption} maxLength={1000} onChange={(event) => setCaption(event.target.value)} placeholder={mode === 'text' ? 'For example: 2 eggs on sourdough with butter, or 2 pints and a cheeseburger' : 'Add a short caption'} />
         </label>
+        {mode === 'photo' && <label className="caption-field">Extra details <span>Optional, up to 500 characters</span>
+          <textarea value={notes} maxLength={500} onChange={(event) => setNotes(event.target.value)} placeholder="For example: large plate, 80/20 beef, fried in butter" />
+        </label>}
         {photoError && <p className="form-error" role="alert">{photoError}</p>}
         <button className="button button-primary" disabled={(mode === 'photo' ? !photo && !caption.trim() : !caption.trim()) || busy || compressing} onClick={() => submitAnalysis()}>{busy ? 'Analyzing...' : 'Analyze'}</button>
         </>}
@@ -615,6 +622,10 @@ function PhotoMealFlow({ mode, onModeChange, busy, onAnalyze, onLog, onSaveTempl
               <div><p className="eyebrow">ESTIMATE · REVIEW BEFORE SAVING</p><h3>{analysis.meal_name}</h3></div>
               {analysisMode === 'photo' && previewUrl && <img className="review-thumbnail" src={previewUrl} alt="Meal being reviewed" />}
             </div>
+            {analysis.portion_notes && <div className="portion-note-panel">
+              <p className="eyebrow">PORTION ESTIMATE</p>
+              <p>{analysis.portion_notes}</p>
+            </div>}
             <label className="meal-name-edit">Meal name
               <input maxLength="200" value={mealName} onChange={(event) => setMealName(event.target.value)} />
             </label>

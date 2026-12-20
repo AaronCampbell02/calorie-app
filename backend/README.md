@@ -19,16 +19,19 @@ python backend/init_db.py
 Set the pooled runtime URL and passcode, then start the API from the project
 root. `APP_TIMEZONE` defaults to `UTC`; set it to an IANA timezone such as
 `Europe/London` to define local meal dates, weight-log dates, and analysis ranges.
-Set `GEMINI_API_KEY` to enable photo analysis; `GEMINI_MODEL` defaults to
-`gemini-3.8-flash`.
+Set `GEMINI_API_KEY` to enable meal analysis. Photo analysis uses
+`GEMINI_MODEL` (default `gemini-4-hydrogen`) and falls back to
+`GEMINI_FALLBACK_MODEL` (default `gemini-3.5-flash-lite`). Text-only analysis
+starts with the fallback model.
 
 ```powershell
 $env:DATABASE_URL = "postgresql://..."
 $env:APP_PASSCODE = "choose-a-private-passcode"
 $env:APP_TIMEZONE = "Europe/London"
 $env:GEMINI_API_KEY = "..."
-# Optional model override:
-# $env:GEMINI_MODEL = "gemini-3.8-flash"
+# Optional model overrides:
+# $env:GEMINI_MODEL = "gemini-4-hydrogen"
+# $env:GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite"
 python -m uvicorn app.main:app --app-dir backend --reload
 ```
 
@@ -40,7 +43,8 @@ Saved meal templates are available through `GET/POST /api/saved-meals` and
 `{"servings": 1.5}` scales the logged nutrition, and omitted servings defaults
 to `1`.
 `POST /api/meals/analyze` accepts an optional multipart image, caption or text
-description, and optional refinement fields. Uploaded bytes are processed in memory and never written to
+description, optional short context `notes`, and optional refinement fields.
+Uploaded bytes are processed in memory and never written to
 the database or filesystem. Rerun `python backend/init_db.py` with
 `DATABASE_URL_UNPOOLED` after updating an existing database. It creates the
 analysis profile and unique-per-day `weight_logs` table, adds any missing meal

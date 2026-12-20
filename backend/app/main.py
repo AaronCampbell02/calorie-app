@@ -425,16 +425,19 @@ async def analyze_meal_photo(
     previous = parse_form_json(fields.get("previous_json"), "previous_json")
     answers = parse_form_json(fields.get("answers_json"), "answers_json")
     caption = fields.get("caption", "").strip()
+    notes = fields.get("notes", "").strip()
+    if len(notes) > 500:
+        raise HTTPException(status_code=400, detail="Notes must be 500 characters or fewer")
     if image_bytes is None and not caption:
         raise HTTPException(status_code=400, detail="Add a photo or describe what you ate or drank")
     try:
         return await run_in_threadpool(
-            analyze_photo, image_bytes, mime_type, caption or None, previous, answers
+            analyze_photo, image_bytes, mime_type, caption or None, previous, answers, notes or None
         )
     except HTTPException:
         raise
     except Exception as exc:
-        model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+        model = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen")
         logger.exception("Meal analysis request failed (model=%s)", model)
         raise HTTPException(
             status_code=502,
